@@ -1,0 +1,443 @@
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use mqtt_monitor::{
+    BrokerProfile, BrowserOptions, ConnectionState, HistoryPreview, LiveTopicRow, MessageDetail,
+    MonitorSession, MonitorSnapshot, OutlineRequest, TopicBrowser, TopicMessageStats,
+    TopicOutlineRow, TopicWindow,
+};
+
+use crate::preferences::{Scope, WordMatch};
+
+pub struct Monitor {
+    pub snapshot: Option<MonitorSnapshot>,
+    pub detail: Option<Inspection>,
+    pub history: Option<HistoryPreview>,
+    pub selected: Option<u32>,
+    pub history_sequence: Option<u64>,
+    pub historical: Option<Inspection>,
+    pub query: String,
+    pub scope: Scope,
+    pub words: WordMatch,
+    pub outline: Arc<[TopicOutlineRow]>,
+    pub selected_path: Option<String>,
+    live_rows: Vec<LiveTopicRow>,
+    live_row_start: usize,
+    presented_range: Option<Range<u32>>,
+    browser: Arc<Mutex<TopicBrowser>>,
+    pub rate: u64,
+    pub session: Option<Arc<MonitorSession>>,
+    expansion: Expansion,
+    filtered_expansion: Expansion,
+    outline_epoch: u64,
+    presented_epoch: Option<u64>,
+    last_sample: Option<(Instant, u64)>,
+}
+
+#[derive(Default)]
+struct Expansion {
+    all: bool,
+    exceptions: BTreeSet<u32>,
+}
+
+impl Expansion {
+    fn new(all: bool) -> Self {
+        Self {
+            all,
+            exceptions: BTreeSet::new(),
+        }
+    }
+
+    fn toggle(&mut self, id: u32) {
+        if !self.exceptions.insert(id) {
+            self.exceptions.remove(&id);
+        }
+    }
+}
+
+pub struct ReadRequest {
+    session: Arc<MonitorSession>,
+    outline_epoch: u64,
+    outline: OutlineRequest,
+    browser: Arc<Mutex<TopicBrowser>>,
+    range: Range<u32>,
+    fetch_path: bool,
+    options: BrowserOptions,
+    topic: Option<u32>,
+    since_detail: Option<u64>,
+    history: bool,
+    rate_samples: usize,
+    since_history: Option<u64>,
+    historical: Option<u64>,
+}
+
+pub struct ReadResult {
+    session: Arc<MonitorSession>,
+    outline_epoch: u64,
+    topic: Option<u32>,
+    historical_sequence: Option<u64>,
+    outline: Option<TopicWindow>,
+    range: Range<u32>,
+    selected_path: Option<String>,
+    detail: Option<Inspection>,
+    history: Option<HistoryPreview>,
+    historical: Option<Inspection>,
+}
+
+pub struct Inspection {
+    pub message: MessageDetail,
+    pub pretty: Option<String>,
+    pub bytes: Option<String>,
+    pub stats: Option<TopicMessageStats>,
+    pub numeric_fields: Vec<crate::charts::NumericField>,
+}
+
+impl Inspection {
+    fn new(session: &MonitorSession, id: u32, message: MessageDetail, rate_samples: usize) -> Self {
+        let json = message
+            .preview
+            .as_ref()
+            .filter(|_| !message.truncated && !message.binary)
+            .and_then(|preview| serde_json::from_str::<serde_json::Value>(preview).ok());
+        Self {
+            pretty: json
+                .as_ref()
+                .and_then(|value| serde_json::to_string_pretty(value).ok()),
+            bytes: session
+                .payload_prefix(
+                    id,
+                    message.sequence,
+                    crate::inspector_payload::BYTE_PREVIEW_LIMIT,
+                )
+                .map(|sample| crate::inspector_payload::hex_preview(&sample)),
+            stats: session.topic_message_stats(id, rate_samples),
+            numeric_fields: crate::charts::numeric_fields(json.as_ref()),
+            message,
+        }
+    }
+}
+
+impl Monitor {
+    pub fn new(scope: Scope, words: WordMatch) -> Self {
+        Self {
+            snapshot: None,
+            detail: None,
+            history: None,
+            selected: None,
+            history_sequence: None,
+            historical: None,
+            query: String::new(),
+            scope,
+            words,
+            outline: Arc::from([]),
+            selected_path: None,
+            live_rows: Vec::new(),
+            live_row_start: 0,
+            presented_range: None,
+            browser: Arc::new(Mutex::new(TopicBrowser::default())),
+            rate: 0,
+            session: None,
+            expansion: Expansion::default(),
+            filtered_expansion: Expansion::new(true),
+            outline_epoch: 0,
+            presented_epoch: None,
+            last_sample: None,
+        }
+    }
+
+    pub fn connection(&self) -> ConnectionState {
+        self.snapshot.as_ref().map_or_else(
+            || {
+                if self.session.is_some() {
+                    ConnectionState::Connecting
+                } else {
+                    ConnectionState::Disconnected
+                }
+            },
+            |view| view.connection,
+        )
+    }
+
+    pub fn active(&self) -> bool {
+        matches!(
+            self.connection(),
+            ConnectionState::Connected
+                | ConnectionState::Connecting
+                | ConnectionState::Subscribing
+                | ConnectionState::Retrying
+        )
+    }
+
+    pub fn connect(&mut self, profile: BrokerProfile) -> anyhow::Result<()> {
+        let session = MonitorSession::connect(profile)?;
+        self.reset_session();
+        self.session = Some(session);
+        Ok(())
+    }
+
+    pub fn disconnect(&self) {
+        if let Some(session) = &self.session {
+            session.disconnect();
+        }
+    }
+
+    pub fn reset_session(&mut self) {
+        if let Some(session) = self.session.take() {
+            session.disconnect();
+        }
+        let query = std::mem::take(&mut self.query);
+        *self = Self::new(self.scope, self.words);
+        self.query = query;
+    }
+
+    pub fn select(&mut self, id: Option<u32>) {
+        if self.selected != id {
+            self.selected = id;
+            self.selected_path = None;
+            self.detail = None;
+            self.history = None;
+            self.select_history(None);
+        }
+    }
+
+    pub fn select_history(&mut self, sequence: Option<u64>) {
+        self.history_sequence = sequence;
+        self.historical = None;
+    }
+
+    pub fn toggle_branch(&mut self, id: u32) {
+        self.current_expansion_mut().toggle(id);
+        self.outline_epoch += 1;
+    }
+
+    pub fn set_expanded(&mut self, expanded: bool) {
+        *self.current_expansion_mut() = Expansion::new(expanded);
+        self.outline_epoch += 1;
+    }
+
+    fn current_expansion_mut(&mut self) -> &mut Expansion {
+        if self.query.trim().is_empty() {
+            &mut self.expansion
+        } else {
+            &mut self.filtered_expansion
+        }
+    }
+
+    pub fn clear(&mut self) {
+        if let Some(session) = &self.session {
+            session.clear_topics();
+        }
+        self.select(None);
+        self.expansion = Expansion::default();
+        self.restart_outline();
+        self.outline = Arc::from([]);
+        self.live_rows.clear();
+        self.last_sample = None;
+        self.rate = 0;
+    }
+
+    pub fn restart_outline(&mut self) {
+        self.filtered_expansion = Expansion::new(true);
+        self.outline_epoch += 1;
+    }
+
+    pub fn live_row(&self, index: usize) -> Option<&LiveTopicRow> {
+        index
+            .checked_sub(self.live_row_start)
+            .and_then(|offset| self.live_rows.get(offset))
+    }
+
+    #[cfg(feature = "capacity-probe")]
+    pub(crate) fn outline_is_current(&self) -> bool {
+        self.presented_epoch == Some(self.outline_epoch)
+    }
+
+    pub fn live_metrics_for_selection(&self) -> Option<&LiveTopicRow> {
+        let id = self.selected?;
+        self.live_rows.iter().find(|row| row.id == id)
+    }
+
+    pub fn activity_visible(&self, now: u64) -> bool {
+        self.live_rows.iter().any(|row| {
+            row.activity_ms != 0
+                && now.saturating_sub(row.activity_ms) < crate::topic_tree::ACTIVITY_MS
+        })
+    }
+
+    pub fn request(
+        &self,
+        history: bool,
+        range: Range<u32>,
+        rate_samples: usize,
+    ) -> Option<ReadRequest> {
+        let session = self.session.clone()?;
+        let expansion = if self.query.trim().is_empty() {
+            &self.expansion
+        } else {
+            &self.filtered_expansion
+        };
+        Some(ReadRequest {
+            session,
+            outline_epoch: self.outline_epoch,
+            browser: self.browser.clone(),
+            fetch_path: self.selected_path.is_none(),
+            outline: OutlineRequest {
+                query: self.query.clone(),
+                expanded: expansion.exceptions.iter().copied().collect(),
+                offset: range.start,
+                limit: range.end - range.start,
+                since_revision: self
+                    .snapshot
+                    .as_ref()
+                    .filter(|_| {
+                        self.presented_epoch == Some(self.outline_epoch)
+                            && self.presented_range.as_ref() == Some(&range)
+                    })
+                    .map(|view| view.revision),
+            },
+            options: BrowserOptions {
+                scope: self.scope.into(),
+                match_mode: self.words.into(),
+                expand_all: expansion.all,
+            },
+            range,
+            topic: self.selected,
+            since_detail: self.detail.as_ref().map(|detail| detail.message.revision),
+            history,
+            rate_samples,
+            since_history: self.history.as_ref().map(|entries| entries.revision),
+            historical: self.history_sequence.filter(|_| self.historical.is_none()),
+        })
+    }
+
+    pub fn apply(&mut self, result: ReadResult) -> bool {
+        let ReadResult {
+            session,
+            outline_epoch,
+            topic,
+            historical_sequence,
+            outline,
+            range,
+            selected_path,
+            detail,
+            history,
+            historical,
+        } = result;
+        if !self
+            .session
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &session))
+        {
+            return false;
+        }
+        let mut changed = false;
+        if self.outline_epoch == outline_epoch
+            && let Some(view) = outline
+        {
+            self.snapshot = Some(view.snapshot);
+            self.outline = view.index;
+            self.live_rows = view.rows;
+            self.live_row_start = view.start;
+            self.presented_range = Some(range);
+            self.presented_epoch = Some(self.outline_epoch);
+            changed = true;
+        }
+        if self.selected == topic {
+            if let Some(path) = selected_path {
+                self.selected_path = Some(path);
+                changed = true;
+            }
+            if let Some(detail) = detail {
+                self.detail = Some(detail);
+                changed = true;
+            }
+            if let Some(history) = history {
+                self.history = Some(history);
+                changed = true;
+            }
+            if let Some(wanted) = historical_sequence
+                && self.history_sequence == Some(wanted)
+            {
+                if historical.is_none() {
+                    self.history_sequence = None;
+                }
+                self.historical = historical;
+                changed = true;
+            }
+        }
+        self.update_rate() || changed
+    }
+
+    fn update_rate(&mut self) -> bool {
+        let Some(received) = self.snapshot.as_ref().map(|view| view.received) else {
+            return false;
+        };
+        let now = Instant::now();
+        let Some((last, count)) = self.last_sample else {
+            self.last_sample = Some((now, received));
+            return false;
+        };
+        let elapsed = now.duration_since(last).as_secs_f64();
+        if elapsed < 1.0 {
+            return false;
+        }
+        let rate = (received.saturating_sub(count) as f64 / elapsed).round() as u64;
+        let changed = self.rate != rate;
+        self.rate = rate;
+        self.last_sample = Some((now, received));
+        changed
+    }
+}
+
+impl ReadRequest {
+    pub fn fetch(self) -> ReadResult {
+        let outline = self.session.browse_window(
+            &mut self.browser.lock().expect("topic browser lock"),
+            self.outline,
+            self.options,
+        );
+        let selected_path = self
+            .topic
+            .filter(|_| self.fetch_path)
+            .and_then(|id| self.session.topic_path(id));
+        let detail = self.topic.and_then(|id| {
+            self.session
+                .detail(id, self.since_detail)
+                .map(|message| Inspection::new(&self.session, id, message, self.rate_samples))
+        });
+        let history = self
+            .topic
+            .filter(|_| self.history)
+            .and_then(|id| self.session.history_preview(id, self.since_history));
+        let historical = self.topic.and_then(|id| {
+            self.historical
+                .and_then(|seq| self.session.detail_at(id, seq))
+                .map(|message| Inspection::new(&self.session, id, message, self.rate_samples))
+        });
+        ReadResult {
+            session: self.session,
+            outline_epoch: self.outline_epoch,
+            topic: self.topic,
+            historical_sequence: self.historical,
+            outline,
+            range: self.range,
+            selected_path,
+            detail,
+            history,
+            historical,
+        }
+    }
+}
+
+pub fn state_name(state: ConnectionState) -> &'static str {
+    match state {
+        ConnectionState::Connected => "Connected",
+        ConnectionState::Connecting => "Connecting",
+        ConnectionState::Subscribing => "Subscribing",
+        ConnectionState::Retrying => "Reconnecting",
+        ConnectionState::Disconnected => "Disconnected",
+        ConnectionState::Failed => "Connection failed",
+    }
+}

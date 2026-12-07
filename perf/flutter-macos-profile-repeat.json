@@ -1,0 +1,112 @@
+{
+  "metadata": {
+    "date": "2026-12-06",
+    "sourceCommit": "aad4d89d48012f0ea81bf86f280d99e306f171b4",
+    "sourceTag": "v1.1.1",
+    "flutterVersion": "3.41.4",
+    "dartVersion": "3.11.1",
+    "macosVersion": "27.2.1",
+    "architecture": "arm64",
+    "processor": "Apple M1 Pro",
+    "physicalMemoryBytes": 17179869184,
+    "command": [
+      "flutter",
+      "drive",
+      "-d",
+      "macos",
+      "--profile",
+      "--no-pub",
+      "--use-application-binary=build/macos/Build/Products/Profile/MQTT Monitor Baseline.app",
+      "--target",
+      "integration_test/performance_acceptance_test.dart",
+      "--driver",
+      "test_driver/performance_acceptance_test.dart",
+      "--dart-define=PERFORMANCE_IDLE_SECONDS=5"
+    ],
+    "notes": [
+      "Repeat of the existing synthetic profile test on its isolated, previously built app bundle.",
+      "CPU and MQTT transport are outside this fixture. RSS values are snapshots."
+    ]
+  },
+  "report": {
+    "mode": "profile",
+    "device": "macos",
+    "idleSeconds": 5,
+    "rssStartBytes": 109740032,
+    "fixtureStartupUs": 822,
+    "idle": {
+      "durationSeconds": 5,
+      "rssBeforeBytes": 110411776,
+      "rssAfterBytes": 65372160,
+      "rssGrowthBytes": -45039616
+    },
+    "lowTraffic10PerSecond": {
+      "messages": 20,
+      "targetMessagesPerSecond": 10,
+      "wallClockUs": 2002278,
+      "processingUs": 1037,
+      "peakBacklog": 10
+    },
+    "sustainedTraffic1000PerSecond": {
+      "messages": 3000,
+      "targetMessagesPerSecond": 1000,
+      "wallClockUs": 3004658,
+      "processingUs": 12354,
+      "peakBacklog": 1000
+    },
+    "burst10Topics": {
+      "messages": 10000,
+      "peakBacklog": 10000,
+      "enqueueUs": 133,
+      "totalUs": 39161,
+      "messagesPerSecond": 255356.09407318506
+    },
+    "burst100Topics": {
+      "messages": 10000,
+      "peakBacklog": 10000,
+      "enqueueUs": 129,
+      "totalUs": 40429,
+      "messagesPerSecond": 247347.20126641766
+    },
+    "burst1000Topics": {
+      "messages": 10000,
+      "peakBacklog": 10000,
+      "enqueueUs": 111,
+      "totalUs": 37362,
+      "messagesPerSecond": 267651.6246453616
+    },
+    "longReplay": {
+      "messages": 100000,
+      "peakBacklog": 100000,
+      "enqueueUs": 4856,
+      "totalUs": 359130,
+      "messagesPerSecond": 278450.7003035113
+    },
+    "rssAfterTrafficBytes": 117358592,
+    "topicTreeFrames": {
+      "frames": 662,
+      "missed16ms": 1,
+      "buildP90Us": 4026,
+      "rasterP90Us": 809,
+      "worstTotalUs": 124228
+    },
+    "uniqueTopicBurst": {
+      "messages": 20000,
+      "peakBacklog": 20000,
+      "enqueueUs": 254,
+      "totalUs": 99612,
+      "messagesPerSecond": 200779.02260771792,
+      "heartbeats": 75358,
+      "maximumHeartbeatGapUs": 14419,
+      "frames": {
+        "frames": 10,
+        "missed16ms": 0,
+        "buildP90Us": 743,
+        "rasterP90Us": 1205,
+        "worstTotalUs": 6431
+      }
+    },
+    "fixtureShutdownUs": 15302,
+    "rssEndBytes": 109543424
+  }
+}

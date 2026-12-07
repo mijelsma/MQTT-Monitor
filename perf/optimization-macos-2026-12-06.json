@@ -1,0 +1,1389 @@
+{
+  "builds": {
+    "before": "726cc3698fd2260eeff5cd45aa6cbaa5a791225aa8242525f340a1b2da543733",
+    "after": "9cfc262799d0d218f8c4ddba085b795a361d8c5fa896d2513842565bc72991ba",
+    "after-search-and-topic-budget": "5aca378ba95d00eb2b9b80044a334c52975596532f13b74defa8c980bf78f2cf"
+  },
+  "candidateByScenario": {
+    "search-ab": "after-search-and-topic-budget",
+    "topic-budget": "after-search-and-topic-budget",
+    "history-ab": "after",
+    "history-large": "after"
+  },
+  "results": {
+    "history-large": {
+      "dateUtc": "2026-12-06T16:55:55+00:00",
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+      "qos": 1,
+      "protocol": "MQTT 5",
+      "source": "Direct loopback MQTT fixture with verified packet acknowledgements",
+      "profileRun": false,
+      "seedPayloadBytes": 80,
+      "runs": [
+        {
+          "target": "gpui-history",
+          "case": "32768x2000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 2000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 10000,
+            "acksAtCutoff": 10000,
+            "checkpoints": [
+              {
+                "seconds": 1.000666667,
+                "sent": 1999,
+                "acknowledged": 1999,
+                "offered": 2001
+              },
+              {
+                "seconds": 2.0011505,
+                "sent": 4000,
+                "acknowledged": 4000,
+                "offered": 4002
+              },
+              {
+                "seconds": 3.000156417,
+                "sent": 5998,
+                "acknowledged": 5998,
+                "offered": 6000
+              },
+              {
+                "seconds": 4.001269125,
+                "sent": 8000,
+                "acknowledged": 8000,
+                "offered": 8002
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.878911246,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000038625,
+            "sent": 10000,
+            "sentPerSecond": 1999.9845501193502,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 0.118877589
+          },
+          "measuredReceiverCpuPercent": 9.6,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 6.6,
+          "peakReceiverRssBytes": 140574720,
+          "received": 10000,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 1971.1,
+          "drainToCompleteMs": 202.3,
+          "heartbeatP95DelayUs": 5643,
+          "heartbeatMaxDelayUs": 10238,
+          "run": 1,
+          "build": "after"
+        },
+        {
+          "target": "gpui-history",
+          "case": "32768x65000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 325000,
+            "acksAtCutoff": 324986,
+            "checkpoints": [
+              {
+                "seconds": 1.000935833,
+                "sent": 64832,
+                "acknowledged": 64817,
+                "offered": 65060
+              },
+              {
+                "seconds": 2.000219708,
+                "sent": 129982,
+                "acknowledged": 129971,
+                "offered": 130014
+              },
+              {
+                "seconds": 3.000169917,
+                "sent": 194982,
+                "acknowledged": 194970,
+                "offered": 195011
+              },
+              {
+                "seconds": 4.000922042,
+                "sent": 259988,
+                "acknowledged": 259988,
+                "offered": 260059
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 1.9032673249999998,
+            "phase": "finished",
+            "sendWindowSeconds": 5.00005425,
+            "sent": 325000,
+            "sentPerSecond": 64999.294757651885,
+            "windowWaitSeconds": 0.000211334,
+            "writeSeconds": 3.091133373
+          },
+          "measuredReceiverCpuPercent": 62.2,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 71.0,
+          "peakReceiverRssBytes": 174800896,
+          "received": 325000,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 66218.1,
+          "drainToCompleteMs": 134.0,
+          "heartbeatP95DelayUs": 2607,
+          "heartbeatMaxDelayUs": 4472,
+          "run": 1,
+          "build": "after"
+        },
+        {
+          "target": "gpui-history",
+          "case": "1048576x700:8:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 700,
+          "payloadBytes": 1048576,
+          "liveTopics": 8,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 3500,
+            "acksAtCutoff": 3500,
+            "checkpoints": [
+              {
+                "seconds": 1.001545584,
+                "sent": 700,
+                "acknowledged": 700,
+                "offered": 701
+              },
+              {
+                "seconds": 2.000193459,
+                "sent": 1399,
+                "acknowledged": 1399,
+                "offered": 1400
+              },
+              {
+                "seconds": 3.001655167,
+                "sent": 2100,
+                "acknowledged": 2100,
+                "offered": 2101
+              },
+              {
+                "seconds": 4.000490792,
+                "sent": 2800,
+                "acknowledged": 2799,
+                "offered": 2800
+              }
+            ],
+            "inflightPackets": 32,
+            "paceSeconds": 2.506021022,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000030167,
+            "sent": 3500,
+            "sentPerSecond": 699.9957766454811,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 2.491866684
+          },
+          "measuredReceiverCpuPercent": 31.1,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 34.9,
+          "peakReceiverRssBytes": 162152448,
+          "received": 3500,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 690.3,
+          "drainToCompleteMs": 185.1,
+          "heartbeatP95DelayUs": 4834,
+          "heartbeatMaxDelayUs": 17326,
+          "run": 1,
+          "build": "after"
+        },
+        {
+          "target": "gpui-history",
+          "case": "32768x2000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 2000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 10000,
+            "acksAtCutoff": 10000,
+            "checkpoints": [
+              {
+                "seconds": 1.000663,
+                "sent": 1999,
+                "acknowledged": 1999,
+                "offered": 2001
+              },
+              {
+                "seconds": 2.000649,
+                "sent": 3999,
+                "acknowledged": 3999,
+                "offered": 4001
+              },
+              {
+                "seconds": 3.000162542,
+                "sent": 5998,
+                "acknowledged": 5998,
+                "offered": 6000
+              },
+              {
+                "seconds": 4.001157375,
+                "sent": 8000,
+                "acknowledged": 8000,
+                "offered": 8002
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.835245045,
+            "phase": "finished",
+            "sendWindowSeconds": 5.0000305,
+            "sent": 10000,
+            "sentPerSecond": 1999.9878000744195,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 0.161587199
+          },
+          "measuredReceiverCpuPercent": 10.5,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 8.2,
+          "peakReceiverRssBytes": 140509184,
+          "received": 10000,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 1969.6,
+          "drainToCompleteMs": 176.5,
+          "heartbeatP95DelayUs": 3940,
+          "heartbeatMaxDelayUs": 10789,
+          "run": 2,
+          "build": "after"
+        },
+        {
+          "target": "gpui-history",
+          "case": "32768x65000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 324997,
+            "acksAtCutoff": 324980,
+            "checkpoints": [
+              {
+                "seconds": 1.000022291,
+                "sent": 65000,
+                "acknowledged": 64646,
+                "offered": 65001
+              },
+              {
+                "seconds": 2.000920625,
+                "sent": 129987,
+                "acknowledged": 129987,
+                "offered": 130059
+              },
+              {
+                "seconds": 3.000222875,
+                "sent": 194989,
+                "acknowledged": 194976,
+                "offered": 195014
+              },
+              {
+                "seconds": 4.000112916,
+                "sent": 259995,
+                "acknowledged": 259970,
+                "offered": 260007
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 2.100248921,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000007875,
+            "sent": 324997,
+            "sentPerSecond": 64999.29762610624,
+            "windowWaitSeconds": 8.4375e-05,
+            "writeSeconds": 2.893687555
+          },
+          "measuredReceiverCpuPercent": 62.8,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 67.6,
+          "peakReceiverRssBytes": 154992640,
+          "received": 324997,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 64464.3,
+          "drainToCompleteMs": 121.0,
+          "heartbeatP95DelayUs": 2550,
+          "heartbeatMaxDelayUs": 4752,
+          "run": 2,
+          "build": "after"
+        },
+        {
+          "target": "gpui-history",
+          "case": "1048576x700:8:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 700,
+          "payloadBytes": 1048576,
+          "liveTopics": 8,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 3499,
+            "acksAtCutoff": 3499,
+            "checkpoints": [
+              {
+                "seconds": 1.001701667,
+                "sent": 700,
+                "acknowledged": 700,
+                "offered": 701
+              },
+              {
+                "seconds": 2.000269,
+                "sent": 1399,
+                "acknowledged": 1399,
+                "offered": 1400
+              },
+              {
+                "seconds": 3.000243917,
+                "sent": 2099,
+                "acknowledged": 2099,
+                "offered": 2100
+              },
+              {
+                "seconds": 4.000236667,
+                "sent": 2799,
+                "acknowledged": 2799,
+                "offered": 2800
+              }
+            ],
+            "inflightPackets": 32,
+            "paceSeconds": 2.494002323,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000213459,
+            "sent": 3499,
+            "sentPerSecond": 699.7701255537538,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 2.5041451759999998
+          },
+          "measuredReceiverCpuPercent": 31.1,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 34.9,
+          "peakReceiverRssBytes": 160546816,
+          "received": 3499,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 690.0,
+          "drainToCompleteMs": 169.7,
+          "heartbeatP95DelayUs": 2613,
+          "heartbeatMaxDelayUs": 10222,
+          "run": 2,
+          "build": "after"
+        }
+      ]
+    },
+    "search-ab": {
+      "dateUtc": "2026-12-06T16:52:34+00:00",
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+      "qos": 1,
+      "protocol": "MQTT 5",
+      "source": "Direct loopback MQTT fixture with verified packet acknowledgements",
+      "profileRun": false,
+      "seedPayloadBytes": 256,
+      "runs": [
+        {
+          "target": "gpui-payload-search",
+          "case": "32768x50000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 50000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 248562,
+            "acksAtCutoff": 248501,
+            "checkpoints": [
+              {
+                "seconds": 1.000485917,
+                "sent": 49968,
+                "acknowledged": 49968,
+                "offered": 50024
+              },
+              {
+                "seconds": 2.000065375,
+                "sent": 100000,
+                "acknowledged": 99983,
+                "offered": 100003
+              },
+              {
+                "seconds": 3.033694542,
+                "sent": 149952,
+                "acknowledged": 149874,
+                "offered": 151684
+              },
+              {
+                "seconds": 4.013335833,
+                "sent": 198942,
+                "acknowledged": 198867,
+                "offered": 200666
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 1.627645325,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000185833,
+            "sent": 248562,
+            "sentPerSecond": 49710.55242778214,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 3.368676127
+          },
+          "measuredReceiverCpuPercent": 70.7,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 48.8,
+          "peakReceiverRssBytes": 159776768,
+          "received": 248562,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "payload-search",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 50935.2,
+          "drainToCompleteMs": 132.6,
+          "heartbeatP95DelayUs": 2554,
+          "heartbeatMaxDelayUs": 4447,
+          "run": 1,
+          "build": "before"
+        },
+        {
+          "target": "gpui-payload-search",
+          "case": "32768x50000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 50000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 249984,
+            "acksAtCutoff": 249956,
+            "checkpoints": [
+              {
+                "seconds": 1.000587125,
+                "sent": 49974,
+                "acknowledged": 49974,
+                "offered": 50029
+              },
+              {
+                "seconds": 2.000948375,
+                "sent": 99993,
+                "acknowledged": 99993,
+                "offered": 100047
+              },
+              {
+                "seconds": 3.000724958,
+                "sent": 149979,
+                "acknowledged": 149979,
+                "offered": 150036
+              },
+              {
+                "seconds": 4.00015875,
+                "sent": 199997,
+                "acknowledged": 199980,
+                "offered": 200007
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 2.417045436,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000029667,
+            "sent": 249984,
+            "sentPerSecond": 49996.50335074702,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 2.578214872
+          },
+          "measuredReceiverCpuPercent": 50.7,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 57.7,
+          "peakReceiverRssBytes": 159268864,
+          "received": 249984,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "payload-search",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 50692.9,
+          "drainToCompleteMs": 119.3,
+          "heartbeatP95DelayUs": 2555,
+          "heartbeatMaxDelayUs": 2679,
+          "run": 1,
+          "build": "after"
+        },
+        {
+          "target": "gpui-payload-search",
+          "case": "32768x50000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 50000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 249963,
+            "acksAtCutoff": 249963,
+            "checkpoints": [
+              {
+                "seconds": 1.000494333,
+                "sent": 49968,
+                "acknowledged": 49968,
+                "offered": 50024
+              },
+              {
+                "seconds": 2.000799708,
+                "sent": 99954,
+                "acknowledged": 99933,
+                "offered": 100039
+              },
+              {
+                "seconds": 3.000313708,
+                "sent": 149958,
+                "acknowledged": 149958,
+                "offered": 150015
+              },
+              {
+                "seconds": 4.000273917,
+                "sent": 199957,
+                "acknowledged": 199957,
+                "offered": 200013
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 2.465447583,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000085708,
+            "sent": 249963,
+            "sentPerSecond": 49991.743061537134,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 2.530013359
+          },
+          "measuredReceiverCpuPercent": 50.6,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 57.1,
+          "peakReceiverRssBytes": 158138368,
+          "received": 249963,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "payload-search",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 49654.3,
+          "drainToCompleteMs": 137.8,
+          "heartbeatP95DelayUs": 2558,
+          "heartbeatMaxDelayUs": 4218,
+          "run": 2,
+          "build": "after"
+        },
+        {
+          "target": "gpui-payload-search",
+          "case": "32768x50000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 50000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 249981,
+            "acksAtCutoff": 249962,
+            "checkpoints": [
+              {
+                "seconds": 1.000026166,
+                "sent": 49920,
+                "acknowledged": 49888,
+                "offered": 50001
+              },
+              {
+                "seconds": 2.000232666,
+                "sent": 99996,
+                "acknowledged": 99924,
+                "offered": 100011
+              },
+              {
+                "seconds": 3.0000015,
+                "sent": 149952,
+                "acknowledged": 149943,
+                "offered": 150000
+              },
+              {
+                "seconds": 4.001035375,
+                "sent": 199995,
+                "acknowledged": 199995,
+                "offered": 200051
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 1.634083298,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000189083,
+            "sent": 249981,
+            "sentPerSecond": 49994.3093851997,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 3.36238232
+          },
+          "measuredReceiverCpuPercent": 71.1,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 49.0,
+          "peakReceiverRssBytes": 175636480,
+          "received": 249981,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "payload-search",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 49243.1,
+          "drainToCompleteMs": 151.9,
+          "heartbeatP95DelayUs": 2557,
+          "heartbeatMaxDelayUs": 2978,
+          "run": 2,
+          "build": "before"
+        },
+        {
+          "target": "gpui-payload-search",
+          "case": "32768x50000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 50000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 249998,
+            "acksAtCutoff": 249990,
+            "checkpoints": [
+              {
+                "seconds": 1.030591375,
+                "sent": 49728,
+                "acknowledged": 49656,
+                "offered": 51529
+              },
+              {
+                "seconds": 2.004590625,
+                "sent": 98487,
+                "acknowledged": 98410,
+                "offered": 100229
+              },
+              {
+                "seconds": 3.000039334,
+                "sent": 149945,
+                "acknowledged": 149945,
+                "offered": 150001
+              },
+              {
+                "seconds": 4.000055125,
+                "sent": 199986,
+                "acknowledged": 199959,
+                "offered": 200002
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 1.6685912489999999,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000010417,
+            "sent": 249998,
+            "sentPerSecond": 49999.49583105038,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 3.327610168
+          },
+          "measuredReceiverCpuPercent": 71.2,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 49.3,
+          "peakReceiverRssBytes": 176635904,
+          "received": 249998,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "payload-search",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 48822.9,
+          "drainToCompleteMs": 140.2,
+          "heartbeatP95DelayUs": 2566,
+          "heartbeatMaxDelayUs": 2584,
+          "run": 3,
+          "build": "before"
+        },
+        {
+          "target": "gpui-payload-search",
+          "case": "32768x50000:32:30000",
+          "requestedSeconds": 5,
+          "requestedRate": 50000,
+          "payloadBytes": 32768,
+          "liveTopics": 32,
+          "seedTopics": 30000,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 30002,
+          "initialTopicCount": 30000,
+          "sender": {
+            "acknowledged": 249906,
+            "acksAtCutoff": 249886,
+            "checkpoints": [
+              {
+                "seconds": 1.000182833,
+                "sent": 49953,
+                "acknowledged": 49953,
+                "offered": 50009
+              },
+              {
+                "seconds": 2.000013708,
+                "sent": 100000,
+                "acknowledged": 99953,
+                "offered": 100000
+              },
+              {
+                "seconds": 3.001129791,
+                "sent": 150000,
+                "acknowledged": 150000,
+                "offered": 150056
+              },
+              {
+                "seconds": 4.0003095,
+                "sent": 199959,
+                "acknowledged": 199959,
+                "offered": 200015
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 2.492921188,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000188708,
+            "sent": 249906,
+            "sentPerSecond": 49979.313700734034,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 2.502825864
+          },
+          "measuredReceiverCpuPercent": 49.9,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 56.9,
+          "peakReceiverRssBytes": 171868160,
+          "received": 249906,
+          "finalTopics": 30000,
+          "finalTreeRows": 30002,
+          "untracked": 0,
+          "scene": "payload-search",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 49794.9,
+          "drainToCompleteMs": 135.4,
+          "heartbeatP95DelayUs": 2553,
+          "heartbeatMaxDelayUs": 4346,
+          "run": 3,
+          "build": "after"
+        }
+      ]
+    },
+    "history-ab": {
+      "dateUtc": "2026-12-06T16:55:18+00:00",
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+      "qos": 1,
+      "protocol": "MQTT 5",
+      "source": "Direct loopback MQTT fixture with verified packet acknowledgements",
+      "profileRun": false,
+      "seedPayloadBytes": 80,
+      "runs": [
+        {
+          "target": "gpui-history",
+          "case": "80x65000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 80,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 324984,
+            "acksAtCutoff": 324984,
+            "checkpoints": [
+              {
+                "seconds": 1.000796958,
+                "sent": 64980,
+                "acknowledged": 64980,
+                "offered": 65051
+              },
+              {
+                "seconds": 2.000322375,
+                "sent": 129948,
+                "acknowledged": 129948,
+                "offered": 130020
+              },
+              {
+                "seconds": 3.000716958,
+                "sent": 194975,
+                "acknowledged": 194975,
+                "offered": 195046
+              },
+              {
+                "seconds": 4.00009,
+                "sent": 259934,
+                "acknowledged": 259934,
+                "offered": 260005
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.915415476,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000028708,
+            "sent": 324984,
+            "sentPerSecond": 64996.426816515785,
+            "windowWaitSeconds": 0.002186917,
+            "writeSeconds": 0.079310241
+          },
+          "measuredReceiverCpuPercent": 25.6,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 7.9,
+          "peakReceiverRssBytes": 135806976,
+          "received": 324984,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 63875.5,
+          "drainToCompleteMs": 215.8,
+          "heartbeatP95DelayUs": 4929,
+          "heartbeatMaxDelayUs": 17302,
+          "run": 1,
+          "build": "before"
+        },
+        {
+          "target": "gpui-history",
+          "case": "80x65000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 80,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 324972,
+            "acksAtCutoff": 324972,
+            "checkpoints": [
+              {
+                "seconds": 1.000784875,
+                "sent": 64984,
+                "acknowledged": 64984,
+                "offered": 65051
+              },
+              {
+                "seconds": 2.000911,
+                "sent": 129987,
+                "acknowledged": 129987,
+                "offered": 130059
+              },
+              {
+                "seconds": 3.000429958,
+                "sent": 194956,
+                "acknowledged": 194956,
+                "offered": 195027
+              },
+              {
+                "seconds": 4.001105916,
+                "sent": 260000,
+                "acknowledged": 260000,
+                "offered": 260071
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.839612202,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000036208,
+            "sent": 324972,
+            "sentPerSecond": 64993.929339961294,
+            "windowWaitSeconds": 0.037933378,
+            "writeSeconds": 0.117653101
+          },
+          "measuredReceiverCpuPercent": 12.9,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 8.9,
+          "peakReceiverRssBytes": 124813312,
+          "received": 324972,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 65476.2,
+          "drainToCompleteMs": 169.7,
+          "heartbeatP95DelayUs": 16032,
+          "heartbeatMaxDelayUs": 17810,
+          "run": 1,
+          "build": "after"
+        },
+        {
+          "target": "gpui-history",
+          "case": "80x65000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 80,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 324950,
+            "acksAtCutoff": 324950,
+            "checkpoints": [
+              {
+                "seconds": 1.000721042,
+                "sent": 64975,
+                "acknowledged": 64975,
+                "offered": 65046
+              },
+              {
+                "seconds": 2.0008705,
+                "sent": 129985,
+                "acknowledged": 129985,
+                "offered": 130056
+              },
+              {
+                "seconds": 3.000225709,
+                "sent": 194943,
+                "acknowledged": 194943,
+                "offered": 195014
+              },
+              {
+                "seconds": 4.00090825,
+                "sent": 259987,
+                "acknowledged": 259987,
+                "offered": 260059
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.919454935,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000092459,
+            "sent": 324950,
+            "sentPerSecond": 64988.7982401407,
+            "windowWaitSeconds": 0.004250501,
+            "writeSeconds": 0.073506001
+          },
+          "measuredReceiverCpuPercent": 11.9,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 7.5,
+          "peakReceiverRssBytes": 125026304,
+          "received": 324950,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 64002.6,
+          "drainToCompleteMs": 180.2,
+          "heartbeatP95DelayUs": 2566,
+          "heartbeatMaxDelayUs": 10039,
+          "run": 2,
+          "build": "after"
+        },
+        {
+          "target": "gpui-history",
+          "case": "80x65000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 80,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 324972,
+            "acksAtCutoff": 324972,
+            "checkpoints": [
+              {
+                "seconds": 1.000068208,
+                "sent": 64929,
+                "acknowledged": 64929,
+                "offered": 65004
+              },
+              {
+                "seconds": 2.000086083,
+                "sent": 129934,
+                "acknowledged": 129934,
+                "offered": 130005
+              },
+              {
+                "seconds": 3.000221,
+                "sent": 194943,
+                "acknowledged": 194943,
+                "offered": 195014
+              },
+              {
+                "seconds": 4.00075675,
+                "sent": 259976,
+                "acknowledged": 259976,
+                "offered": 260049
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.91371027,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000047541,
+            "sent": 324972,
+            "sentPerSecond": 64993.78202612174,
+            "windowWaitSeconds": 0.001786665,
+            "writeSeconds": 0.081199014
+          },
+          "measuredReceiverCpuPercent": 26.5,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 8.5,
+          "peakReceiverRssBytes": 136282112,
+          "received": 324972,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 65571.5,
+          "drainToCompleteMs": 235.2,
+          "heartbeatP95DelayUs": 2577,
+          "heartbeatMaxDelayUs": 17525,
+          "run": 2,
+          "build": "before"
+        },
+        {
+          "target": "gpui-history",
+          "case": "80x65000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 80,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 324987,
+            "acksAtCutoff": 324987,
+            "checkpoints": [
+              {
+                "seconds": 1.000979583,
+                "sent": 64991,
+                "acknowledged": 64991,
+                "offered": 65063
+              },
+              {
+                "seconds": 2.000195417,
+                "sent": 129941,
+                "acknowledged": 129941,
+                "offered": 130012
+              },
+              {
+                "seconds": 3.001100708,
+                "sent": 194999,
+                "acknowledged": 194999,
+                "offered": 195071
+              },
+              {
+                "seconds": 4.000611417,
+                "sent": 259968,
+                "acknowledged": 259968,
+                "offered": 260039
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.791057549,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000007042,
+            "sent": 324987,
+            "sentPerSecond": 64997.308457790765,
+            "windowWaitSeconds": 0.054050702,
+            "writeSeconds": 0.149891289
+          },
+          "measuredReceiverCpuPercent": 27.4,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 9.5,
+          "peakReceiverRssBytes": 135790592,
+          "received": 324987,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 65569.6,
+          "drainToCompleteMs": 206.9,
+          "heartbeatP95DelayUs": 10546,
+          "heartbeatMaxDelayUs": 19171,
+          "run": 3,
+          "build": "before"
+        },
+        {
+          "target": "gpui-history",
+          "case": "80x65000:32:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 65000,
+          "payloadBytes": 80,
+          "liveTopics": 32,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 324992,
+            "acksAtCutoff": 324992,
+            "checkpoints": [
+              {
+                "seconds": 1.000262709,
+                "sent": 64945,
+                "acknowledged": 64945,
+                "offered": 65017
+              },
+              {
+                "seconds": 2.000183959,
+                "sent": 129942,
+                "acknowledged": 129942,
+                "offered": 130011
+              },
+              {
+                "seconds": 3.001043667,
+                "sent": 194996,
+                "acknowledged": 194996,
+                "offered": 195067
+              },
+              {
+                "seconds": 4.000907292,
+                "sent": 259987,
+                "acknowledged": 259987,
+                "offered": 260058
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.881855622,
+            "phase": "finished",
+            "sendWindowSeconds": 5.000027209,
+            "sent": 324992,
+            "sentPerSecond": 64998.04629363168,
+            "windowWaitSeconds": 0.026399416,
+            "writeSeconds": 0.088627632
+          },
+          "measuredReceiverCpuPercent": 12.1,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 7.9,
+          "peakReceiverRssBytes": 122748928,
+          "received": 324992,
+          "finalTopics": 2048,
+          "finalTreeRows": 2050,
+          "untracked": 0,
+          "scene": "history",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 65199.5,
+          "drainToCompleteMs": 186.6,
+          "heartbeatP95DelayUs": 2580,
+          "heartbeatMaxDelayUs": 9996,
+          "run": 3,
+          "build": "after"
+        }
+      ]
+    },
+    "topic-budget": {
+      "dateUtc": "2026-12-06T16:53:54+00:00",
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+      "qos": 1,
+      "protocol": "MQTT 5",
+      "source": "Direct loopback MQTT fixture with verified packet acknowledgements",
+      "profileRun": false,
+      "seedPayloadBytes": 256,
+      "runs": [
+        {
+          "target": "gpui",
+          "case": "256x25000:145000:2048",
+          "requestedSeconds": 5,
+          "requestedRate": 25000,
+          "payloadBytes": 256,
+          "liveTopics": 145000,
+          "seedTopics": 2048,
+          "treeExpanded": true,
+          "scrolled": false,
+          "initialTreeRows": 2050,
+          "initialTopicCount": 2048,
+          "sender": {
+            "acknowledged": 124993,
+            "acksAtCutoff": 124993,
+            "checkpoints": [
+              {
+                "seconds": 1.000277583,
+                "sent": 24979,
+                "acknowledged": 24979,
+                "offered": 25006
+              },
+              {
+                "seconds": 2.000806208,
+                "sent": 49992,
+                "acknowledged": 49992,
+                "offered": 50020
+              },
+              {
+                "seconds": 3.000048541,
+                "sent": 74973,
+                "acknowledged": 74973,
+                "offered": 75001
+              },
+              {
+                "seconds": 4.000208458,
+                "sent": 99977,
+                "acknowledged": 99977,
+                "offered": 100005
+              }
+            ],
+            "inflightPackets": 512,
+            "paceSeconds": 4.913687047,
+            "phase": "finished",
+            "sendWindowSeconds": 5.00002925,
+            "sent": 124993,
+            "sentPerSecond": 24998.45375904551,
+            "windowWaitSeconds": 0,
+            "writeSeconds": 0.083525092
+          },
+          "measuredReceiverCpuPercent": 9.8,
+          "hottestReceiverThreadCpuPercent": null,
+          "sourceCpuPercent": 8.1,
+          "peakReceiverRssBytes": 247087104,
+          "received": 124993,
+          "finalTopics": 99997,
+          "finalTreeRows": 99999,
+          "untracked": 24996,
+          "scene": "gpui",
+          "allBranchesExpandedAtEnd": true,
+          "fullyExpandedSamples": 19,
+          "activeTelemetrySamples": 19,
+          "scrollJumps": 0,
+          "steadyProjectionRate": 25515.2,
+          "drainToCompleteMs": 208.9,
+          "heartbeatP95DelayUs": 16716,
+          "heartbeatMaxDelayUs": 28499,
+          "run": 1,
+          "build": "after"
+        }
+      ]
+    }
+  }
+}

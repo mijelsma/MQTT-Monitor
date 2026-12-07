@@ -1,1 +1,0 @@
-enum ChartTypeModel { line, bar }

@@ -1,0 +1,25 @@
+[package]
+name = "mqtt-monitor"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+
+[lib]
+name = "mqtt_monitor"
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[features]
+apple = ["dep:uniffi"]
+bindgen = ["apple", "uniffi/cli"]
+
+[dependencies]
+bytes = "1"
+rumqttc = { version = "0.25.1", default-features = false }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+uniffi = { version = "0.33", optional = true }
+
+[[bin]]
+name = "generate-swift-bindings"
+path = "dev/generate-swift-bindings.rs"
+required-features = ["bindgen"]

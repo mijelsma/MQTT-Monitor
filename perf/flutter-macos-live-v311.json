@@ -1,0 +1,540 @@
+{
+  "metadata": {
+    "date": "2026-12-06",
+    "sourceCommit": "aad4d89d48012f0ea81bf86f280d99e306f171b4",
+    "mode": "profile",
+    "flutterVersion": "3.41.4",
+    "dartVersion": "3.11.1",
+    "macosVersion": "27.2.1",
+    "processor": "Apple M1 Pro",
+    "testSha256": "6e10c0417cac750d65e258bfb9b313392bed92125351900a527d192c4856366b",
+    "publisherSha256": "ea194319e8e9d140184681cc4b6ba4eec362a94b3cc6922b0dcc675fcaebead8",
+    "broker": {
+      "version": "2.0.20",
+      "config": "dev/mosquitto-perf.conf",
+      "port": 1884,
+      "droppedPublishMessagesReportedByBroker": 0
+    },
+    "notes": [
+      "Isolated Flutter profile build with a separate product name and bundle ID. Flutter reported foregrounding and native integration-test plugin warnings. Its VM service driver executed the test and returned the report.",
+      "Sender CPU and RSS statistics describe the app process only during each transmission window. The idle phase is connected idle in the test harness. Timings are single-run results, with counts for each latency distribution.",
+      "Every envelope, wire size, topic assignment and sequence was checked. The first original payload from each active phase was validated byte for byte. Interactions used a Flutter test driver and verified UI states and scrolling."
+    ]
+  },
+  "report": {
+    "protocol": "v311",
+    "brokerPort": 1884,
+    "publisherLatencyUsesSharedClock": true,
+    "viewportLogicalWidth": 800.0,
+    "viewportLogicalHeight": 600.0,
+    "historyPerTopic": 5,
+    "dashboardCards": 20,
+    "scenarios": {
+      "warmup": {
+        "payloadBytes": 256,
+        "targetMessages": 1,
+        "targetMessagesPerSecond": 1,
+        "topicCount": 1,
+        "received": 1,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 1,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 1,
+          "sendWindowMs": 10.79,
+          "appCpuSeconds": 0.014,
+          "peakSampledAppRssBytes": 153239552,
+          "appRssSamples": 2
+        },
+        "publisherToIngestionUs": {
+          "n": 1,
+          "p50": 4484,
+          "p95": 4484,
+          "p99": 4484,
+          "max": 4484
+        },
+        "frames": {
+          "n": 0
+        },
+        "framesOver16667Us": 0,
+        "uiActionsDuringTraffic": 0,
+        "uiActionsUs": {},
+        "rssAfterScenarioBytes": 154304512
+      },
+      "idle": {
+        "payloadBytes": 0,
+        "targetMessages": 0,
+        "targetMessagesPerSecond": 0,
+        "topicCount": 0,
+        "received": 0,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 0,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 0,
+          "sendWindowMs": 5002.742,
+          "appCpuSeconds": 0.491,
+          "peakSampledAppRssBytes": 155615232,
+          "appRssSamples": 48
+        },
+        "publisherToIngestionUs": {
+          "n": 0
+        },
+        "frames": {
+          "n": 291,
+          "p50": 916,
+          "p95": 2861,
+          "p99": 25771,
+          "max": 630677
+        },
+        "framesOver16667Us": 5,
+        "uiActionsDuringTraffic": 0,
+        "uiActionsUs": {},
+        "rssAfterScenarioBytes": 130088960
+      },
+      "small": {
+        "payloadBytes": 256,
+        "targetMessages": 8000,
+        "targetMessagesPerSecond": 1000,
+        "topicCount": 1000,
+        "received": 8000,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 8000,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 8000,
+          "sendWindowMs": 7999.449,
+          "appCpuSeconds": 4.912,
+          "peakSampledAppRssBytes": 179027968,
+          "appRssSamples": 78
+        },
+        "publisherToIngestionUs": {
+          "n": 8000,
+          "p50": 426,
+          "p95": 10141,
+          "p99": 26575,
+          "max": 66845
+        },
+        "frames": {
+          "n": 488,
+          "p50": 2107,
+          "p95": 10030,
+          "p99": 29276,
+          "max": 59654
+        },
+        "framesOver16667Us": 9,
+        "uiActionsDuringTraffic": 58,
+        "uiActionsUs": {
+          "topic-search-result-visible": {
+            "n": 10,
+            "p50": 16073,
+            "p95": 51493,
+            "p99": 51493,
+            "max": 51493
+          },
+          "message-detail-visible": {
+            "n": 1,
+            "p50": 69816,
+            "p95": 69816,
+            "p99": 69816,
+            "max": 69816
+          },
+          "history-visible": {
+            "n": 1,
+            "p50": 4236,
+            "p95": 4236,
+            "p99": 4236,
+            "max": 4236
+          },
+          "clear-search": {
+            "n": 19,
+            "p50": 39932,
+            "p95": 44352,
+            "p99": 69248,
+            "max": 69248
+          },
+          "topic-tree-scroll": {
+            "n": 19,
+            "p50": 8684,
+            "p95": 15490,
+            "p99": 17095,
+            "max": 17095
+          },
+          "payload-search-result-visible": {
+            "n": 9,
+            "p50": 12646,
+            "p95": 14635,
+            "p99": 14635,
+            "max": 14635
+          }
+        },
+        "rssAfterScenarioBytes": 171851776
+      },
+      "json32": {
+        "payloadBytes": 32768,
+        "targetMessages": 4000,
+        "targetMessagesPerSecond": 500,
+        "topicCount": 32,
+        "received": 4000,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 4000,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 4000,
+          "sendWindowMs": 7998.798,
+          "appCpuSeconds": 9.899,
+          "peakSampledAppRssBytes": 213975040,
+          "appRssSamples": 78
+        },
+        "publisherToIngestionUs": {
+          "n": 4000,
+          "p50": 14493,
+          "p95": 127417,
+          "p99": 151470,
+          "max": 172920
+        },
+        "frames": {
+          "n": 330,
+          "p50": 12968,
+          "p95": 42104,
+          "p99": 59291,
+          "max": 67338
+        },
+        "framesOver16667Us": 127,
+        "uiActionsDuringTraffic": 46,
+        "uiActionsUs": {
+          "topic-search-result-visible": {
+            "n": 8,
+            "p50": 24240,
+            "p95": 113369,
+            "p99": 113369,
+            "max": 113369
+          },
+          "message-detail-visible": {
+            "n": 1,
+            "p50": 59206,
+            "p95": 59206,
+            "p99": 59206,
+            "max": 59206
+          },
+          "history-visible": {
+            "n": 1,
+            "p50": 3067,
+            "p95": 3067,
+            "p99": 3067,
+            "max": 3067
+          },
+          "clear-search": {
+            "n": 16,
+            "p50": 65463,
+            "p95": 96952,
+            "p99": 117199,
+            "max": 117199
+          },
+          "topic-tree-scroll": {
+            "n": 16,
+            "p50": 48076,
+            "p95": 62420,
+            "p99": 91844,
+            "max": 91844
+          },
+          "payload-search-result-visible": {
+            "n": 8,
+            "p50": 31197,
+            "p95": 70192,
+            "p99": 70192,
+            "max": 70192
+          }
+        },
+        "rssAfterScenarioBytes": 187760640
+      },
+      "json128": {
+        "payloadBytes": 131072,
+        "targetMessages": 1000,
+        "targetMessagesPerSecond": 125,
+        "topicCount": 20,
+        "received": 1000,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 1000,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 1000,
+          "sendWindowMs": 7992.726,
+          "appCpuSeconds": 10.356,
+          "peakSampledAppRssBytes": 236486656,
+          "appRssSamples": 78
+        },
+        "publisherToIngestionUs": {
+          "n": 1000,
+          "p50": 14127,
+          "p95": 95419,
+          "p99": 150725,
+          "max": 188217
+        },
+        "frames": {
+          "n": 329,
+          "p50": 16609,
+          "p95": 46046,
+          "p99": 65668,
+          "max": 123240
+        },
+        "framesOver16667Us": 160,
+        "uiActionsDuringTraffic": 19,
+        "uiActionsUs": {
+          "charts-visible": {
+            "n": 1,
+            "p50": 950,
+            "p95": 950,
+            "p99": 950,
+            "max": 950
+          },
+          "dashboard-scroll": {
+            "n": 21,
+            "p50": 30719,
+            "p95": 48533,
+            "p99": 57736,
+            "max": 57736
+          }
+        },
+        "rssAfterScenarioBytes": 218939392
+      },
+      "json1024": {
+        "payloadBytes": 1048576,
+        "targetMessages": 128,
+        "targetMessagesPerSecond": 16,
+        "topicCount": 8,
+        "received": 128,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 128,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 128,
+          "sendWindowMs": 7944.099,
+          "appCpuSeconds": 8.525,
+          "peakSampledAppRssBytes": 284229632,
+          "appRssSamples": 78
+        },
+        "publisherToIngestionUs": {
+          "n": 128,
+          "p50": 41697,
+          "p95": 79514,
+          "p99": 86745,
+          "max": 89344
+        },
+        "frames": {
+          "n": 237,
+          "p50": 18994,
+          "p95": 63322,
+          "p99": 90466,
+          "max": 101650
+        },
+        "framesOver16667Us": 120,
+        "uiActionsDuringTraffic": 36,
+        "uiActionsUs": {
+          "topic-search-result-visible": {
+            "n": 7,
+            "p50": 53062,
+            "p95": 104875,
+            "p99": 104875,
+            "max": 104875
+          },
+          "message-detail-visible": {
+            "n": 1,
+            "p50": 81756,
+            "p95": 81756,
+            "p99": 81756,
+            "max": 81756
+          },
+          "history-visible": {
+            "n": 1,
+            "p50": 7424,
+            "p95": 7424,
+            "p99": 7424,
+            "max": 7424
+          },
+          "clear-search": {
+            "n": 13,
+            "p50": 133249,
+            "p95": 175991,
+            "p99": 176101,
+            "max": 176101
+          },
+          "topic-tree-scroll": {
+            "n": 13,
+            "p50": 73734,
+            "p95": 84173,
+            "p99": 111633,
+            "max": 111633
+          },
+          "payload-search-result-visible": {
+            "n": 6,
+            "p50": 50640,
+            "p95": 86624,
+            "p99": 86624,
+            "max": 86624
+          }
+        },
+        "rssAfterScenarioBytes": 233013248
+      },
+      "binary32": {
+        "payloadBytes": 32768,
+        "targetMessages": 160,
+        "targetMessagesPerSecond": 20,
+        "topicCount": 8,
+        "received": 160,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 160,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 160,
+          "sendWindowMs": 7953.213,
+          "appCpuSeconds": 3.849,
+          "peakSampledAppRssBytes": 268386304,
+          "appRssSamples": 78
+        },
+        "publisherToIngestionUs": {
+          "n": 160,
+          "p50": 2285,
+          "p95": 27551,
+          "p99": 43192,
+          "max": 69880
+        },
+        "frames": {
+          "n": 443,
+          "p50": 1417,
+          "p95": 12679,
+          "p99": 44337,
+          "max": 90385
+        },
+        "framesOver16667Us": 22,
+        "uiActionsDuringTraffic": 34,
+        "uiActionsUs": {
+          "topic-search-result-visible": {
+            "n": 16,
+            "p50": 76590,
+            "p95": 94260,
+            "p99": 189949,
+            "max": 189949
+          },
+          "message-detail-visible": {
+            "n": 1,
+            "p50": 59165,
+            "p95": 59165,
+            "p99": 59165,
+            "max": 59165
+          },
+          "history-visible": {
+            "n": 1,
+            "p50": 1969,
+            "p95": 1969,
+            "p99": 1969,
+            "max": 1969
+          },
+          "clear-search": {
+            "n": 16,
+            "p50": 43927,
+            "p95": 46992,
+            "p99": 77012,
+            "max": 77012
+          },
+          "topic-tree-scroll": {
+            "n": 16,
+            "p50": 7856,
+            "p95": 10887,
+            "p99": 11599,
+            "max": 11599
+          }
+        },
+        "rssAfterScenarioBytes": 222134272
+      },
+      "unique": {
+        "payloadBytes": 256,
+        "targetMessages": 20000,
+        "targetMessagesPerSecond": 2000,
+        "topicCount": 20000,
+        "received": 20000,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 20000,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 20000,
+          "sendWindowMs": 9999.903,
+          "appCpuSeconds": 10.766,
+          "peakSampledAppRssBytes": 287621120,
+          "appRssSamples": 99
+        },
+        "publisherToIngestionUs": {
+          "n": 20000,
+          "p50": 5686,
+          "p95": 135421,
+          "p99": 172108,
+          "max": 219812
+        },
+        "frames": {
+          "n": 453,
+          "p50": 4775,
+          "p95": 66666,
+          "p99": 132285,
+          "max": 167552
+        },
+        "framesOver16667Us": 41,
+        "uiActionsDuringTraffic": 47,
+        "uiActionsUs": {
+          "topic-search-result-visible": {
+            "n": 8,
+            "p50": 220605,
+            "p95": 290258,
+            "p99": 290258,
+            "max": 290258
+          },
+          "message-detail-visible": {
+            "n": 1,
+            "p50": 61995,
+            "p95": 61995,
+            "p99": 61995,
+            "max": 61995
+          },
+          "history-visible": {
+            "n": 1,
+            "p50": 2061,
+            "p95": 2061,
+            "p99": 2061,
+            "max": 2061
+          },
+          "clear-search": {
+            "n": 16,
+            "p50": 42952,
+            "p95": 117804,
+            "p99": 124706,
+            "max": 124706
+          },
+          "topic-tree-scroll": {
+            "n": 16,
+            "p50": 13829,
+            "p95": 16196,
+            "p99": 27655,
+            "max": 27655
+          },
+          "payload-search-result-visible": {
+            "n": 8,
+            "p50": 236166,
+            "p95": 283639,
+            "p99": 283639,
+            "max": 283639
+          }
+        },
+        "rssAfterScenarioBytes": 245366784
+      }
+    },
+    "harnessStartToConnectedUiMs": 508,
+    "rssAfterWorkloadsBytes": 245415936
+  }
+}

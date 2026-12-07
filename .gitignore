@@ -1,58 +1,8 @@
-### macOS ###
-# General
+/target/
+/desktop/target/
+/apple/.build/
+/apple/.swiftpm/
+/.venv/
+__pycache__/
 .DS_Store
-.AppleDouble
-.LSOverride
-
-# Miscellaneous
-*.class
-*.log
-*.pyc
-*.swp
-.DS_Store
-.atom/
-.build/
-.buildlog/
-.history
-.svn/
-.swiftpm/
-migrate_working_dir/
-
-# IntelliJ related
-*.iml
-*.ipr
-*.iws
-.idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
-
-# Generated git info (re-generate with: python3 scripts/generate_git_info.py)
-lib/generated/git_info.dart
-
-# Flutter/Dart/Pub related
-**/doc/api/
-**/ios/Flutter/.last_build_id
-.dart_tool/
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-/build/
-/coverage/
-
-# Per-machine update-host configuration. CI generates its own temporary file.
-desktop_updater.local.yaml
-.desktop_updater.ci.yaml
-
-# Symbolication related
-app.*.symbols
-
-# Obfuscation related
-app.*.map.json
-
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+*.xcuserstate

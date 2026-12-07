@@ -1,0 +1,77 @@
+{
+  "mode": "release, headless Rust session",
+  "results": [
+    {
+      "name": "json32",
+      "payloadBytes": 32768,
+      "intendedTopics": 32,
+      "publisher": {
+        "sent": 16000,
+        "sendWindowMs": 8000.283,
+        "acknowledgedMessagesPerSecond": 1999.93,
+        "acknowledgedMiBPerSecond": 62.5,
+        "targetMessagesPerSecond": 2000,
+        "maximumScheduleLagMs": 0.267
+      },
+      "session": {
+        "received": 16000,
+        "topics": 32,
+        "bufferedBytes": 1048576,
+        "untrackedMessages": 0,
+        "elapsedMs": 8003
+      },
+      "brokerDrops": 0,
+      "peakSampledRssBytes": 19546112,
+      "sampledCpuSeconds": 0.445,
+      "exitCode": 0
+    },
+    {
+      "name": "json1024",
+      "payloadBytes": 1048576,
+      "intendedTopics": 8,
+      "publisher": {
+        "sent": 512,
+        "sendWindowMs": 7989.766,
+        "acknowledgedMessagesPerSecond": 64.08,
+        "acknowledgedMiBPerSecond": 64.08,
+        "targetMessagesPerSecond": 64,
+        "maximumScheduleLagMs": 15.395
+      },
+      "session": {
+        "received": 512,
+        "topics": 8,
+        "bufferedBytes": 8388608,
+        "untrackedMessages": 0,
+        "elapsedMs": 7993
+      },
+      "brokerDrops": 0,
+      "peakSampledRssBytes": 38453248,
+      "sampledCpuSeconds": 0.399,
+      "exitCode": 0
+    },
+    {
+      "name": "unique",
+      "payloadBytes": 256,
+      "intendedTopics": 20000,
+      "publisher": {
+        "sent": 20000,
+        "sendWindowMs": 10000.262,
+        "acknowledgedMessagesPerSecond": 1999.95,
+        "acknowledgedMiBPerSecond": 0.49,
+        "targetMessagesPerSecond": 2000,
+        "maximumScheduleLagMs": 2.082
+      },
+      "session": {
+        "received": 20000,
+        "topics": 20000,
+        "bufferedBytes": 5120000,
+        "untrackedMessages": 0,
+        "elapsedMs": 10005
+      },
+      "brokerDrops": 0,
+      "peakSampledRssBytes": 33800192,
+      "sampledCpuSeconds": 0.54,
+      "exitCode": 0
+    }
+  ]
+}

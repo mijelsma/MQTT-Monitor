@@ -1,0 +1,53 @@
+[
+  {
+    "name": "json32",
+    "payloadBytes": 32768,
+    "publisher": {
+      "sent": 16000,
+      "sendWindowMs": 8000.165,
+      "acknowledgedMessagesPerSecond": 1999.96,
+      "acknowledgedMiBPerSecond": 62.5,
+      "targetMessagesPerSecond": 2000,
+      "maximumScheduleLagMs": 3.325
+    },
+    "visibleCountDelta": 16000,
+    "reactivatedForFinalCount": false,
+    "brokerDrops": 0,
+    "peakSampledRssBytes": 130236416,
+    "sampledCpuSeconds": 1.512
+  },
+  {
+    "name": "json1024",
+    "payloadBytes": 1048576,
+    "publisher": {
+      "sent": 512,
+      "sendWindowMs": 7990.004,
+      "acknowledgedMessagesPerSecond": 64.08,
+      "acknowledgedMiBPerSecond": 64.08,
+      "targetMessagesPerSecond": 64,
+      "maximumScheduleLagMs": 7.858
+    },
+    "visibleCountDelta": 512,
+    "reactivatedForFinalCount": false,
+    "brokerDrops": 0,
+    "peakSampledRssBytes": 138330112,
+    "sampledCpuSeconds": 0.555
+  },
+  {
+    "name": "unique",
+    "payloadBytes": 256,
+    "publisher": {
+      "sent": 20000,
+      "sendWindowMs": 10000.21,
+      "acknowledgedMessagesPerSecond": 1999.96,
+      "acknowledgedMiBPerSecond": 0.49,
+      "targetMessagesPerSecond": 2000,
+      "maximumScheduleLagMs": 38.86
+    },
+    "visibleCountDelta": 20000,
+    "reactivatedForFinalCount": false,
+    "brokerDrops": 0,
+    "peakSampledRssBytes": 132988928,
+    "sampledCpuSeconds": 1.362
+  }
+]

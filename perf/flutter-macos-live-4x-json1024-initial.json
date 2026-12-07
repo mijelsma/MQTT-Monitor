@@ -1,0 +1,72 @@
+{
+  "profile": "macOS Flutter profile, Apple M1 Pro, 4x load",
+  "appSourceCommit": "aad4d89",
+  "brokerConfig": "dev/mosquitto-perf.conf",
+  "driverExitCode": 1,
+  "brokerDropDelta": 85,
+  "publisherResult": {
+    "sent": 512,
+    "sendWindowMs": 7986.443,
+    "acknowledgedMessagesPerSecond": 64.11,
+    "acknowledgedMiBPerSecond": 64.11,
+    "targetMessagesPerSecond": 64,
+    "maximumScheduleLagMs": 38.548,
+    "appCpuSeconds": 8.61,
+    "peakSampledAppRssBytes": 320421888,
+    "appRssSamples": 79
+  },
+  "note": "The app-side test did not receive the terminal marker before its deadline. The independent publisher logged the full ACK-confirmed result.",
+  "report": {
+    "protocol": "v5",
+    "brokerPort": 1884,
+    "loadMultiplier": 4,
+    "publisherLatencyUsesSharedClock": true,
+    "viewportLogicalWidth": 800.0,
+    "viewportLogicalHeight": 600.0,
+    "historyPerTopic": 5,
+    "dashboardCards": 20,
+    "scenarios": {
+      "warmup": {
+        "payloadBytes": 256,
+        "targetMessages": 1,
+        "targetMessagesPerSecond": 1,
+        "topicCount": 1,
+        "received": 1,
+        "duplicates": 0,
+        "outOfOrderWithinTopic": 0,
+        "receivedAtPublisherDone": 1,
+        "invalidPayloads": 0,
+        "sender": {
+          "sent": 1,
+          "sendWindowMs": 0.435,
+          "acknowledgedMessagesPerSecond": 2300.39,
+          "acknowledgedMiBPerSecond": 0.56,
+          "targetMessagesPerSecond": 1,
+          "maximumScheduleLagMs": 0.002,
+          "appCpuSeconds": 0.002,
+          "peakSampledAppRssBytes": 155107328,
+          "appRssSamples": 2
+        },
+        "publisherToIngestionUs": {
+          "n": 1,
+          "p50": 7588,
+          "p95": 7588,
+          "p99": 7588,
+          "max": 7588
+        },
+        "frames": {
+          "n": 8,
+          "p50": 3850,
+          "p95": 32379,
+          "p99": 32379,
+          "max": 32379
+        },
+        "framesOver16667Us": 1,
+        "uiActionsDuringTraffic": 0,
+        "uiActionsUs": {},
+        "rssAfterScenarioBytes": 159825920
+      }
+    },
+    "harnessStartToConnectedUiMs": 30
+  }
+}
