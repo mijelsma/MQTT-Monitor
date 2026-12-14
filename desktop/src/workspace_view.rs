@@ -49,8 +49,6 @@ pub(crate) fn window_drag_area(id: &'static str) -> Stateful<Div> {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(feature = "capacity-probe")]
-        crate::capacity_probe::InteractionProbe::observe(self);
         let theme = Palette::new(
             Palette::dark(self.preferences.appearance, window.appearance()),
             self.preferences.accent_color,

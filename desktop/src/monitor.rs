@@ -249,11 +249,6 @@ impl Monitor {
             .and_then(|offset| self.live_rows.get(offset))
     }
 
-    #[cfg(feature = "capacity-probe")]
-    pub(crate) fn outline_is_current(&self) -> bool {
-        self.presented_epoch == Some(self.outline_epoch)
-    }
-
     pub fn request(
         &self,
         history: bool,

@@ -66,8 +66,6 @@ pub struct Workspace {
     pub focus: FocusHandle,
     pub route_started: Option<Instant>,
     monitor_refresh: Arc<Notify>,
-    #[cfg(feature = "capacity-probe")]
-    pub(crate) interactions: Option<crate::capacity_probe::InteractionProbe>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -221,8 +219,6 @@ impl Workspace {
             focus,
             route_started: None,
             monitor_refresh: Arc::new(Notify::new()),
-            #[cfg(feature = "capacity-probe")]
-            interactions: None,
             _subscriptions: subscriptions,
         };
         view.update_theme(window, cx);

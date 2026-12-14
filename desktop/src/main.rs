@@ -1,6 +1,3 @@
-#[cfg(feature = "capacity-probe")]
-#[path = "../../perf/capacity/gpui_probe.rs"]
-mod capacity_probe;
 mod charts;
 mod credentials;
 mod flutter_migration;
@@ -92,13 +89,7 @@ fn main() {
                 ..Default::default()
             },
             |window, cx| {
-                let workspace = cx.new(|cx| {
-                    #[cfg(feature = "capacity-probe")]
-                    if let Some(view) = capacity_probe::workspace(window, cx) {
-                        return view;
-                    }
-                    Workspace::new(window, cx)
-                });
+                let workspace = cx.new(|cx| Workspace::new(window, cx));
                 cx.new(|cx| Root::new(workspace, window, cx))
             },
         ) {

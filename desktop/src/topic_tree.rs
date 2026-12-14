@@ -221,16 +221,6 @@ impl Workspace {
             .when(!selected, |row| {
                 row.hover(|style| style.bg(Hsla::from(theme.control).opacity(0.70)))
             })
-            .when(indent >= 18.0, |row| {
-                row.child(
-                    div()
-                        .absolute()
-                        .left(px(indent - 2.0))
-                        .h_full()
-                        .w(px(1.0))
-                        .bg(Hsla::from(theme.border).opacity(0.65)),
-                )
-            })
             .when(pulse > 0.0, |row| {
                 row.child(div().absolute().inset_0().bg(accent.opacity(pulse)))
             })
