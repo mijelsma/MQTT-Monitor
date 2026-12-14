@@ -1,12 +1,13 @@
+use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, Context, FontWeight, HighlightStyle, Hsla, Rgba, ScrollStrategy, StyledText, div,
-    prelude::*, px, uniform_list,
+    AnyElement, Context, FontWeight, HighlightStyle, Hsla, Rgba, ScrollStrategy, StyledText,
+    Window, div, prelude::*, px, radians, uniform_list,
 };
 use gpui_component::{
-    IconName,
+    IconName, Sizable,
     button::{Button, ButtonVariants},
     scroll::Scrollbar,
 };
@@ -19,7 +20,8 @@ use crate::workspace_view::empty;
 use crate::{CollapseTopic, ExpandTopic, NextTopic, PreviousTopic};
 
 const WINDOW_BLOCK: u32 = 32;
-pub const ACTIVITY_MS: u64 = 500;
+const ACTIVITY_PEAK: f32 = 0.28;
+const DISCLOSURE_DURATION: Duration = Duration::from_millis(150);
 
 impl Workspace {
     pub fn reset_topic_scroll(&self) {
@@ -58,7 +60,7 @@ impl Workspace {
         let list = uniform_list(
             "topic-tree",
             self.monitor.outline.len(),
-            move |range, _, app| {
+            move |range, window, app| {
                 entity
                     .update(app, |view, cx| {
                         // UniformList also requests one row to measure its height.
@@ -69,10 +71,34 @@ impl Workspace {
                         {
                             view.refresh_monitor();
                         }
-                        let now = activity_clock();
-                        range
-                            .map(|index| view.topic_row(index, theme, width, now, cx))
-                            .collect()
+                        let pulse_time = view.preferences.topic_activity.then(activity_clock);
+                        let pulse_duration = view.preferences.topic_pulse.millis();
+                        let now = Instant::now();
+                        let mut moving = false;
+                        let rows = range
+                            .map(|index| {
+                                let entry = &view.monitor.outline[index];
+                                let pulse = pulse_time.zip(view.monitor.live_row(index)).map_or(
+                                    0.0,
+                                    |(now, row)| {
+                                        activity_opacity(row.activity_ms, now, pulse_duration)
+                                    },
+                                );
+                                let target = if entry.expanded { FRAC_PI_2 } else { 0.0 };
+                                let (angle, rotating) =
+                                    if entry.has_children && view.preferences.animations {
+                                        branch_angle(window, entry.id, target, now)
+                                    } else {
+                                        (target, false)
+                                    };
+                                moving |= pulse > 0.0 || rotating;
+                                view.topic_row(index, theme, width, pulse, angle, cx)
+                            })
+                            .collect();
+                        if moving {
+                            window.request_animation_frame();
+                        }
+                        rows
                     })
                     .unwrap_or_default()
             },
@@ -104,10 +130,21 @@ impl Workspace {
     fn empty_topic_tree(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
         let (title, label) = if self.monitor.connection() == ConnectionState::Connected {
             if self.monitor.query.trim().is_empty() {
-                (
-                    "Waiting for messages",
-                    "Topics appear when messages match your subscription.".into(),
-                )
+                let subscriptions = self.preferences.broker().subscriptions();
+                match subscriptions.as_ref() {
+                    [] => (
+                        "No subscriptions",
+                        "Add a topic filter in the broker settings.".into(),
+                    ),
+                    [subscription] => (
+                        "No topics yet",
+                        format!("Subscribed to {}.", subscription.filter),
+                    ),
+                    many => (
+                        "No topics yet",
+                        format!("Subscribed to {} topic filters.", many.len()),
+                    ),
+                }
             } else {
                 (
                     "No matches",
@@ -130,11 +167,16 @@ impl Workspace {
         };
         div()
             .size_full()
-            .child(empty(theme, IconName::Inbox, title, label))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(empty(theme, IconName::FolderOpen, title, label))
             .when(!self.monitor.active(), |panel| {
                 panel.child(
                     div().flex().justify_center().child(
                         Button::new("empty-connect")
+                            .small()
                             .primary()
                             .label("Connect")
                             .on_click(cx.listener(|view, _, _, cx| view.connect(cx))),
@@ -149,7 +191,8 @@ impl Workspace {
         index: usize,
         theme: Palette,
         width: f32,
-        now: u64,
+        pulse: f32,
+        angle: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let entry = &self.monitor.outline[index];
@@ -161,24 +204,32 @@ impl Workspace {
         let preview = live
             .filter(|_| self.preferences.show_previews)
             .and_then(|live| live.preview.as_deref());
-        let background = if selected {
-            accent.opacity(0.14)
+        let background = if selected && self.preferences.highlight_selection {
+            theme.selected.into()
         } else {
             gpui::transparent_black()
         };
-        let activity =
-            live.filter(|_| self.preferences.topic_activity && self.preferences.animations);
-        let pulse = activity.map_or(0.0, |row| activity_opacity(row.activity_ms, now));
 
-        div()
+        let row = div()
             .id(("topic-row", id as usize))
             .relative()
-            .w_full()
-            .h(px(self.topic_row_height()))
+            .size_full()
+            .rounded(px(6.0))
+            .overflow_hidden()
             .cursor_pointer()
             .bg(background)
             .when(!selected, |row| {
                 row.hover(|style| style.bg(Hsla::from(theme.control).opacity(0.70)))
+            })
+            .when(indent >= 18.0, |row| {
+                row.child(
+                    div()
+                        .absolute()
+                        .left(px(indent - 2.0))
+                        .h_full()
+                        .w(px(1.0))
+                        .bg(Hsla::from(theme.border).opacity(0.65)),
+                )
             })
             .when(pulse > 0.0, |row| {
                 row.child(div().absolute().inset_0().bg(accent.opacity(pulse)))
@@ -188,21 +239,27 @@ impl Workspace {
                     div()
                         .absolute()
                         .left_0()
-                        .top_0()
-                        .bottom_0()
+                        .top(px(6.0))
+                        .bottom(px(6.0))
                         .w(px(2.5))
+                        .rounded_full()
                         .bg(accent),
                 )
             })
             .child(
                 div()
                     .size_full()
-                    .pl(px(10.0 + indent))
-                    .pr(px(14.0))
+                    .pl(px(8.0 + indent))
+                    .pr(px(8.0))
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(disclosure(entry, theme))
+                    .child(disclosure(
+                        entry.has_children,
+                        live.is_some_and(|row| row.preview.is_some()),
+                        angle,
+                        theme,
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -210,14 +267,18 @@ impl Workspace {
                             .line_clamp(1)
                             .text_ellipsis()
                             .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(if selected || entry.has_children {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
                             .text_color(theme.primary)
                             .child(row_text(entry, preview, selected, theme)),
                     )
                     .when_some(
                         live.filter(|_| self.preferences.show_counts),
                         |row, live| {
-                            row.when(entry.has_children, |row| {
+                            row.when(entry.has_children && width >= 295.0, |row| {
                                 row.child(pill(
                                     live.topics.into(),
                                     "topic",
@@ -229,25 +290,24 @@ impl Workspace {
                                 live.messages,
                                 "msg",
                                 "msgs",
-                                theme.accent,
+                                if selected || pulse > 0.0 {
+                                    theme.accent
+                                } else {
+                                    theme.secondary
+                                },
                             ))
                         },
                     ),
             )
-            .when(index + 1 < self.monitor.outline.len(), |row| {
-                row.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .right_0()
-                        .left(px(37.0 + indent))
-                        .h(px(0.5))
-                        .bg(theme.border),
-                )
-            })
             .on_click(
                 cx.listener(move |view, _, window, cx| view.choose_topic(id, true, window, cx)),
-            )
+            );
+        div()
+            .w_full()
+            .h(px(self.topic_row_height()))
+            .px_2()
+            .py(px(2.0))
+            .child(row)
             .into_any_element()
     }
 }
@@ -264,7 +324,12 @@ fn visible_window(offset: f32, viewport_height: f32, row_height: f32) -> Range<u
     start..end
 }
 
-fn disclosure(entry: &TopicOutlineRow, theme: Palette) -> impl IntoElement {
+fn disclosure(
+    has_children: bool,
+    has_preview: bool,
+    angle: f32,
+    theme: Palette,
+) -> impl IntoElement {
     div()
         .size(px(18.0))
         .flex_shrink_0()
@@ -272,31 +337,68 @@ fn disclosure(entry: &TopicOutlineRow, theme: Palette) -> impl IntoElement {
         .items_center()
         .justify_center()
         .when_else(
-            entry.has_children,
+            has_children,
             |cell| {
                 cell.child(
                     theme
-                        .icon(
-                            if entry.expanded {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            },
-                            theme.muted,
-                        )
-                        .size(px(13.0))
-                        .opacity(0.72),
+                        .icon(IconName::ChevronRight, theme.tertiary)
+                        .size(px(15.0))
+                        .rotate(radians(angle)),
                 )
             },
             |cell| {
-                cell.child(
-                    div()
-                        .size(px(5.0))
-                        .rounded_full()
-                        .bg(Hsla::from(theme.accent).opacity(0.60)),
-                )
+                cell.child(div().size(px(5.0)).rounded_full().bg(if has_preview {
+                    Hsla::from(theme.accent).opacity(0.60)
+                } else {
+                    theme.muted.into()
+                }))
             },
         )
+}
+
+struct BranchMotion {
+    from: f32,
+    target: f32,
+    started: Instant,
+}
+
+impl BranchMotion {
+    fn new(angle: f32, now: Instant) -> Self {
+        Self {
+            from: angle,
+            target: angle,
+            started: now,
+        }
+    }
+
+    fn retarget(&mut self, target: f32, now: Instant) {
+        if self.target != target {
+            self.from = self.sample(now).0;
+            self.target = target;
+            self.started = now;
+        }
+    }
+
+    fn sample(&self, now: Instant) -> (f32, bool) {
+        let elapsed = now.duration_since(self.started);
+        if elapsed >= DISCLOSURE_DURATION || self.from == self.target {
+            return (self.target, false);
+        }
+        let progress = elapsed.as_secs_f32() / DISCLOSURE_DURATION.as_secs_f32();
+        let eased = 1.0 - (1.0 - progress).powi(3);
+        (self.from + (self.target - self.from) * eased, true)
+    }
+}
+
+fn branch_angle(window: &mut Window, id: u32, target: f32, now: Instant) -> (f32, bool) {
+    // Element state is scoped to the rows GPUI renders, so scrolling never animates unseen branches.
+    window.with_global_id(("topic-disclosure", id as usize).into(), |key, window| {
+        window.with_element_state(key, |previous: Option<BranchMotion>, _| {
+            let mut motion = previous.unwrap_or_else(|| BranchMotion::new(target, now));
+            motion.retarget(target, now);
+            (motion.sample(now), motion)
+        })
+    })
 }
 
 fn row_text(
@@ -358,39 +460,79 @@ fn pill(count: u64, singular: &str, plural: &str, color: Rgba) -> impl IntoEleme
     };
     let suffix = if count == 1 { singular } else { plural };
     div()
-        .h(px(19.0))
-        .px(px(5.0))
+        .h(px(18.0))
+        .px(px(6.0))
         .flex()
         .items_center()
         .flex_shrink_0()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(color.opacity(0.24))
-        .bg(color.opacity(0.10))
+        .rounded(px(5.0))
+        .bg(color.opacity(0.085))
         .text_size(px(10.5))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(color.opacity(0.90))
         .child(format!("{value} {suffix}"))
 }
 
-pub fn activity_clock() -> u64 {
+fn activity_clock() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
 }
 
-fn activity_opacity(timestamp: u64, now: u64) -> f32 {
+fn activity_opacity(timestamp: u64, now: u64, duration_ms: u64) -> f32 {
     if timestamp == 0 {
         return 0.0;
     }
-    let remaining = ACTIVITY_MS.saturating_sub(now.saturating_sub(timestamp));
-    (remaining as f32 / ACTIVITY_MS as f32).powi(2) * 0.16
+    let remaining = duration_ms.saturating_sub(now.saturating_sub(timestamp));
+    (remaining as f32 / duration_ms as f32).powi(2) * ACTIVITY_PEAK
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disclosure_reverses_without_jumping_to_an_endpoint() {
+        let start = Instant::now();
+        let mut motion = BranchMotion::new(0.0, start);
+        motion.retarget(FRAC_PI_2, start);
+        let middle = start + DISCLOSURE_DURATION / 2;
+        let (angle, moving) = motion.sample(middle);
+        assert!(moving && angle > 0.0 && angle < FRAC_PI_2);
+        motion.retarget(0.0, middle);
+        assert_eq!(motion.sample(middle), (angle, true));
+        assert_eq!(motion.sample(middle + DISCLOSURE_DURATION), (0.0, false));
+    }
+
+    #[test]
+    fn topic_activity_restarts_at_peak_and_fades_away() {
+        let received = 10_000;
+        use crate::preferences::TopicPulse;
+
+        for pulse in [
+            TopicPulse::Brief,
+            TopicPulse::Standard,
+            TopicPulse::Extended,
+        ] {
+            let duration = pulse.millis();
+            assert_eq!(activity_opacity(0, received, duration), 0.0);
+            assert_eq!(
+                activity_opacity(received, received, duration),
+                ACTIVITY_PEAK
+            );
+            assert!(
+                activity_opacity(received, received + duration / 3, duration)
+                    > activity_opacity(received, received + 2 * duration / 3, duration)
+            );
+            assert_eq!(
+                activity_opacity(received, received + duration, duration),
+                0.0
+            );
+            let next = received + 300;
+            assert_eq!(activity_opacity(next, next, duration), ACTIVITY_PEAK);
+        }
+    }
 
     #[test]
     fn viewport_follows_scroll_beyond_the_old_page_limit() {

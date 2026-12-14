@@ -3523,6 +3523,9 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "rumqttc",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pemfile",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -3538,10 +3541,12 @@ dependencies = [
  "gpui-component",
  "gpui-component-assets",
  "mqtt-monitor",
+ "security-framework",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -4828,8 +4833,12 @@ dependencies = [
  "flume",
  "futures-util",
  "log",
+ "rustls-native-certs",
+ "rustls-pemfile",
+ "rustls-webpki 0.102.8",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tokio-util",
 ]
@@ -4981,7 +4990,7 @@ dependencies = [
  "once_cell",
  "ring",
  "rustls-pki-types",
- "rustls-webpki",
+ "rustls-webpki 0.103.17",
  "subtle",
  "zeroize",
 ]
@@ -5015,6 +5024,17 @@ checksum = "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb"
 dependencies = [
  "web-time",
  "zeroize",
+]
+
+[[package]]
+name = "rustls-webpki"
+version = "0.102.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64ca1bc8749bd4cf37b5ce386cc146580777b4e8572c7b97baf22c83f444bee9"
+dependencies = [
+ "ring",
+ "rustls-pki-types",
+ "untrusted",
 ]
 
 [[package]]

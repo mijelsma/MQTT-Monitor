@@ -8,8 +8,8 @@ use tokio::sync::watch;
 
 use crate::topics::TopicStore;
 use crate::{
-    BrokerProfile, BrowserOptions, ChartSample, MessageDetail, MonitorError, MonitorSnapshot,
-    OutlineRequest, Protocol, QoS, TopicHistory,
+    BrokerConnection, BrokerProfile, BrowserOptions, ChartSample, MessageDetail, MonitorError,
+    MonitorSnapshot, OutlineRequest, Protocol, QoS, TopicHistory,
 };
 
 const MAX_PACKET_SIZE: u32 = 8 * 1024 * 1024;
@@ -56,29 +56,15 @@ pub struct MonitorSession {
 impl MonitorSession {
     #[cfg_attr(feature = "apple", uniffi::constructor)]
     pub fn connect(profile: BrokerProfile) -> Result<Arc<Self>, MonitorError> {
-        let profile = profile.validated()?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| MonitorError::WorkerUnavailable)?;
-        let state = Arc::new(Mutex::new(SessionState {
-            revision: 1,
-            connection: ConnectionState::Connecting,
-            notice: None,
-            topics: TopicStore::default(),
-            publisher: None,
-        }));
-        let (stop, cancelled) = watch::channel(false);
-        let worker_state = state.clone();
-        std::thread::Builder::new()
-            .name("mqtt-monitor".to_owned())
-            .spawn(move || runtime.block_on(run_session(profile, worker_state, cancelled)))
-            .map_err(|_| MonitorError::WorkerUnavailable)?;
-        Ok(Arc::new(Self { state, stop }))
+        Self::connect_with(profile.into())
     }
 
     pub fn disconnect(&self) {
         self.stop.send_replace(true);
+    }
+
+    pub fn connection_state(&self) -> ConnectionState {
+        self.state.lock().expect("session state lock").connection
     }
 
     pub fn snapshot(&self, request: OutlineRequest) -> Option<MonitorSnapshot> {
@@ -251,6 +237,30 @@ impl MonitorSession {
     }
 }
 
+impl MonitorSession {
+    pub fn connect_with(profile: BrokerConnection) -> Result<Arc<Self>, MonitorError> {
+        let profile = profile.validated()?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| MonitorError::WorkerUnavailable)?;
+        let state = Arc::new(Mutex::new(SessionState {
+            revision: 1,
+            connection: ConnectionState::Connecting,
+            notice: None,
+            topics: TopicStore::with_subscriptions(profile.subscriptions.clone()),
+            publisher: None,
+        }));
+        let (stop, cancelled) = watch::channel(false);
+        let worker_state = state.clone();
+        std::thread::Builder::new()
+            .name("mqtt-monitor".to_owned())
+            .spawn(move || runtime.block_on(run_session(profile, worker_state, cancelled)))
+            .map_err(|_| MonitorError::WorkerUnavailable)?;
+        Ok(Arc::new(Self { state, stop }))
+    }
+}
+
 impl Drop for MonitorSession {
     fn drop(&mut self) {
         self.stop.send_replace(true);
@@ -258,19 +268,39 @@ impl Drop for MonitorSession {
 }
 
 async fn run_session(
-    profile: BrokerProfile,
+    profile: BrokerConnection,
     state: SharedState,
     mut cancelled: watch::Receiver<bool>,
 ) {
     let mut delay = MIN_RETRY;
-    let id = client_id();
+    let id = match (&profile.client_id, profile.random_client_id_suffix) {
+        (None, false) => "mqtt-monitor".to_owned(),
+        (Some(id), false) => id.clone(),
+        (None, true) => client_id(),
+        (Some(id), true) => {
+            let suffix = client_id();
+            format!("{id}_{}", &suffix[3..])
+        }
+    };
+    let transport = match profile
+        .tls
+        .as_ref()
+        .map(crate::TlsOptions::transport)
+        .transpose()
+    {
+        Ok(transport) => transport.unwrap_or_default(),
+        Err(error) => {
+            set_connection(&state, ConnectionState::Failed, Some(error));
+            return;
+        }
+    };
     loop {
         let failure = tokio::select! {
             _ = cancelled.changed() => break,
             failure = async {
                 match profile.protocol {
-                    Protocol::Mqtt311 => monitor_v311(&profile, &id, &state).await,
-                    Protocol::Mqtt5 => monitor_v5(&profile, &id, &state).await,
+                    Protocol::Mqtt311 => monitor_v311(&profile, &id, transport.clone(), &state).await,
+                    Protocol::Mqtt5 => monitor_v5(&profile, &id, transport.clone(), &state).await,
                 }
             } => failure,
         };
@@ -313,26 +343,52 @@ impl SessionFailure {
     }
 }
 
-async fn monitor_v311(profile: &BrokerProfile, id: &str, state: &SharedState) -> SessionFailure {
-    use rumqttc::{AsyncClient, ConnectionError, Event, MqttOptions, Packet, SubscribeReasonCode};
+async fn monitor_v311(
+    profile: &BrokerConnection,
+    id: &str,
+    transport: rumqttc::Transport,
+    state: &SharedState,
+) -> SessionFailure {
+    use rumqttc::{
+        AsyncClient, ConnectionError, Event, MqttOptions, Packet, SubscribeFilter,
+        SubscribeReasonCode,
+    };
     let mut options = MqttOptions::new(id, &profile.host, profile.port);
+    options.set_transport(transport);
     options.set_keep_alive(Duration::from_secs(15));
     options.set_max_packet_size(MAX_PACKET_SIZE as usize, MAX_PACKET_SIZE as usize);
+    if profile.username.is_some() || profile.password.is_some() {
+        options.set_credentials(
+            profile.username.as_deref().unwrap_or_default(),
+            profile.password.as_deref().unwrap_or_default(),
+        );
+    }
     let (client, mut events) = AsyncClient::new(options, 8);
-    if let Err(error) = client.try_subscribe(&profile.filter, qos_v311(profile.qos)) {
+    let subscriptions = &profile.subscriptions;
+    if !subscriptions.is_empty()
+        && let Err(error) = client.try_subscribe_many(subscriptions.iter().map(|subscription| {
+            SubscribeFilter::new(subscription.filter.clone(), qos_v311(subscription.qos))
+        }))
+    {
         return SessionFailure::rejected(error.to_string());
     }
     loop {
         match events.poll().await {
+            Ok(Event::Incoming(Packet::ConnAck(_))) if subscriptions.is_empty() => {
+                set_connected(state, Publisher::Mqtt311(client.clone()));
+            }
             Ok(Event::Incoming(Packet::ConnAck(_))) => {
                 set_connection(state, ConnectionState::Subscribing, None)
             }
             Ok(Event::Incoming(Packet::SubAck(ack))) => {
-                if !matches!(
-                    ack.return_codes.as_slice(),
-                    [SubscribeReasonCode::Success(_)]
-                ) {
-                    return SessionFailure::rejected("The broker rejected the subscription.");
+                let rejected = ack
+                    .return_codes
+                    .iter()
+                    .position(|code| !matches!(code, SubscribeReasonCode::Success(_)));
+                if let Some(failure) =
+                    subscription_failure(profile, ack.return_codes.len(), rejected)
+                {
+                    return failure;
                 }
                 set_connected(state, Publisher::Mqtt311(client.clone()));
             }
@@ -346,7 +402,7 @@ async fn monitor_v311(profile: &BrokerProfile, id: &str, state: &SharedState) ->
                 );
             }
             Ok(_) => (),
-            Err(error @ ConnectionError::ConnectionRefused(_)) => {
+            Err(error @ (ConnectionError::ConnectionRefused(_) | ConnectionError::Tls(_))) => {
                 return SessionFailure::rejected(error.to_string());
             }
             Err(error) => return SessionFailure::transport(error),
@@ -354,33 +410,57 @@ async fn monitor_v311(profile: &BrokerProfile, id: &str, state: &SharedState) ->
     }
 }
 
-async fn monitor_v5(profile: &BrokerProfile, id: &str, state: &SharedState) -> SessionFailure {
-    use v5::mqttbytes::v5::{Packet, SubscribeReasonCode};
+async fn monitor_v5(
+    profile: &BrokerConnection,
+    id: &str,
+    transport: rumqttc::Transport,
+    state: &SharedState,
+) -> SessionFailure {
+    use v5::mqttbytes::v5::{Filter, Packet, SubscribeReasonCode};
     use v5::{AsyncClient, ConnectionError, Event, MqttOptions};
     let mut options = MqttOptions::new(id, &profile.host, profile.port);
+    options.set_transport(transport);
     options.set_keep_alive(Duration::from_secs(15));
     options.set_max_packet_size(Some(MAX_PACKET_SIZE));
+    if profile.username.is_some() || profile.password.is_some() {
+        options.set_credentials(
+            profile.username.as_deref().unwrap_or_default(),
+            profile.password.as_deref().unwrap_or_default(),
+        );
+    }
     let (client, mut events) = AsyncClient::new(options, 8);
-    if let Err(error) = client.try_subscribe(&profile.filter, qos_v5(profile.qos)) {
+    let subscriptions = &profile.subscriptions;
+    if !subscriptions.is_empty()
+        && let Err(error) =
+            client.try_subscribe_many(subscriptions.iter().map(|subscription| {
+                Filter::new(subscription.filter.clone(), qos_v5(subscription.qos))
+            }))
+    {
         return SessionFailure::rejected(error.to_string());
     }
     loop {
         match events.poll().await {
+            Ok(Event::Incoming(Packet::ConnAck(_))) if subscriptions.is_empty() => {
+                set_connected(state, Publisher::Mqtt5(client.clone()));
+            }
             Ok(Event::Incoming(Packet::ConnAck(_))) => {
                 set_connection(state, ConnectionState::Subscribing, None)
             }
             Ok(Event::Incoming(Packet::SubAck(ack))) => {
-                if !matches!(
-                    ack.return_codes.as_slice(),
-                    [SubscribeReasonCode::Success(_)]
-                ) {
-                    let reason = ack
+                let rejected = ack
+                    .return_codes
+                    .iter()
+                    .position(|code| !matches!(code, SubscribeReasonCode::Success(_)));
+                if let Some(mut failure) =
+                    subscription_failure(profile, ack.return_codes.len(), rejected)
+                {
+                    if let Some(reason) = ack
                         .properties
                         .and_then(|properties| properties.reason_string)
-                        .unwrap_or_else(|| {
-                            format!("Subscription rejected: {:?}", ack.return_codes)
-                        });
-                    return SessionFailure::rejected(reason);
+                    {
+                        failure.message.push_str(&format!(" {reason}"));
+                    }
+                    return failure;
                 }
                 set_connected(state, Publisher::Mqtt5(client.clone()));
             }
@@ -400,12 +480,30 @@ async fn monitor_v5(profile: &BrokerProfile, id: &str, state: &SharedState) -> S
                 );
             }
             Ok(_) => (),
-            Err(error @ ConnectionError::ConnectionRefused(_)) => {
+            Err(error @ (ConnectionError::ConnectionRefused(_) | ConnectionError::Tls(_))) => {
                 return SessionFailure::rejected(error.to_string());
             }
             Err(error) => return SessionFailure::transport(error),
         }
     }
+}
+
+fn subscription_failure(
+    profile: &BrokerConnection,
+    count: usize,
+    rejected: Option<usize>,
+) -> Option<SessionFailure> {
+    if count != profile.subscriptions.len() {
+        return Some(SessionFailure::rejected(
+            "The broker returned an incomplete subscription acknowledgement.",
+        ));
+    }
+    rejected.map(|index| {
+        SessionFailure::rejected(format!(
+            "The broker rejected the subscription to {}.",
+            profile.subscriptions[index].filter,
+        ))
+    })
 }
 
 fn set_connection(state: &SharedState, connection: ConnectionState, notice: Option<String>) {

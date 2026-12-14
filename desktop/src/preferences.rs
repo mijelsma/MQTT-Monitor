@@ -5,18 +5,69 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use directories::ProjectDirs;
-use mqtt_monitor::{BrokerProfile, MatchMode, Protocol, QoS, SearchScope};
+use mqtt_monitor::{
+    BrokerConnection, MatchMode, Protocol, QoS, SearchScope, Subscription, TlsOptions,
+};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
 pub struct Broker {
     pub name: String,
     pub host: String,
     pub port: u16,
-    pub filter: String,
     pub mqtt5: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub client_id: Option<String>,
+    pub random_client_id_suffix: bool,
+    pub username: Option<String>,
+    pub password_ref: Option<String>,
+    pub tls: bool,
+    pub verify_server: bool,
+    pub root_ca: Option<PathBuf>,
+    pub client_certificate: Option<PathBuf>,
+    pub client_key: Option<PathBuf>,
+    pub subscriptions: Option<Vec<BrokerSubscription>>,
+    // The Rust port originally saved a single filter and QoS on the profile.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub filter: String,
     pub qos: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct BrokerSubscription {
+    pub filter: String,
+    pub name: String,
+    pub qos: u8,
+    pub history_limit: Option<usize>,
+}
+
+impl BrokerSubscription {
+    pub fn subscription(&self) -> Subscription {
+        Subscription {
+            filter: self.filter.clone(),
+            qos: qos(self.qos),
+            history_limit: self.history_limit,
+        }
+    }
+
+    pub fn label(&self) -> &str {
+        if self.name.is_empty() {
+            &self.filter
+        } else {
+            &self.name
+        }
+    }
+
+    pub fn history_label(&self) -> String {
+        match self.history_limit {
+            None => "Shared history".into(),
+            Some(0) => "History off".into(),
+            Some(limit) => format!("History · {limit}"),
+        }
+    }
 }
 
 impl Default for Broker {
@@ -25,33 +76,72 @@ impl Default for Broker {
             name: "Local broker".into(),
             host: "127.0.0.1".into(),
             port: 1884,
-            filter: "#".into(),
             mqtt5: true,
+            group: None,
+            client_id: None,
+            random_client_id_suffix: true,
+            username: None,
+            password_ref: None,
+            tls: false,
+            verify_server: true,
+            root_ca: None,
+            client_certificate: None,
+            client_key: None,
+            subscriptions: None,
+            filter: "#".into(),
             qos: 1,
         }
     }
 }
 
 impl Broker {
-    pub fn profile(&self) -> BrokerProfile {
-        BrokerProfile {
+    pub fn subscriptions(&self) -> std::borrow::Cow<'_, [BrokerSubscription]> {
+        self.subscriptions.as_deref().map_or_else(
+            || {
+                std::borrow::Cow::Owned(vec![BrokerSubscription {
+                    filter: self.filter.clone(),
+                    name: String::new(),
+                    qos: self.qos,
+                    history_limit: None,
+                }])
+            },
+            std::borrow::Cow::Borrowed,
+        )
+    }
+
+    pub fn connection(&self, password: Option<String>) -> BrokerConnection {
+        BrokerConnection {
             host: self.host.clone(),
             port: self.port,
-            filter: self.filter.clone(),
             protocol: if self.mqtt5 {
                 Protocol::Mqtt5
             } else {
                 Protocol::Mqtt311
             },
-            qos: qos(self.qos),
+            client_id: self.client_id.clone(),
+            random_client_id_suffix: self.random_client_id_suffix,
+            username: self.username.clone(),
+            password,
+            tls: self.tls.then(|| TlsOptions {
+                verify_server: self.verify_server,
+                root_ca: self.root_ca.clone(),
+                client_certificate: self.client_certificate.clone(),
+                client_key: self.client_key.clone(),
+            }),
+            subscriptions: self
+                .subscriptions()
+                .iter()
+                .map(BrokerSubscription::subscription)
+                .collect(),
         }
     }
 
     pub fn endpoint(&self) -> String {
+        let scheme = if self.tls { "mqtts" } else { "mqtt" };
         if self.host.contains(':') && !self.host.starts_with('[') {
-            format!("mqtt://[{}]:{}", self.host, self.port)
+            format!("{scheme}://[{}]:{}", self.host, self.port)
         } else {
-            format!("mqtt://{}:{}", self.host, self.port)
+            format!("{scheme}://{}:{}", self.host, self.port)
         }
     }
 }
@@ -83,6 +173,35 @@ pub enum Appearance {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum ThemePreset {
+    #[default]
+    Graphite,
+    Slate,
+    Forest,
+    Sand,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TopicPulse {
+    Brief,
+    #[default]
+    Standard,
+    Extended,
+}
+
+impl TopicPulse {
+    pub fn millis(self) -> u64 {
+        match self {
+            Self::Brief => 250,
+            Self::Standard => 500,
+            Self::Extended => 1000,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Scope {
     #[default]
     Topic,
@@ -96,8 +215,8 @@ impl Scope {
     pub fn name(self) -> &'static str {
         match self {
             Self::Topic => "Topic",
-            Self::Preview => "Preview",
-            Self::Both => "Both",
+            Self::Preview => "Message preview",
+            Self::Both => "Topic + message",
         }
     }
 }
@@ -124,7 +243,7 @@ impl WordMatch {
     pub fn name(self) -> &'static str {
         match self {
             Self::All => "All words",
-            Self::Any => "Any word",
+            Self::Any => "Any words",
         }
     }
 }
@@ -144,6 +263,27 @@ pub struct PublishDraft {
     pub payload: String,
     pub qos: u8,
     pub retained: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupConnection {
+    #[default]
+    Connect,
+    Last,
+    Disconnected,
+}
+
+impl StartupConnection {
+    pub const ALL: [Self; 3] = [Self::Connect, Self::Last, Self::Disconnected];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Connect => "Connect",
+            Self::Last => "Last status",
+            Self::Disconnected => "Disconnected",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -205,17 +345,27 @@ pub struct ChartSource {
 pub struct Preferences {
     pub brokers: Vec<Broker>,
     pub active: usize,
+    pub startup_connection: StartupConnection,
+    pub connected_brokers: Vec<usize>,
+    pub default_mqtt5: bool,
     pub appearance: Appearance,
     pub accent_color: u32,
+    pub theme_preset: ThemePreset,
     pub compact_rows: bool,
     pub show_previews: bool,
     pub topic_activity: bool,
+    pub topic_pulse: TopicPulse,
+    pub highlight_selection: bool,
     pub show_counts: bool,
     pub show_status: bool,
+    pub show_rate_graph: bool,
     pub animations: bool,
     pub animation_speed: u8,
     pub rate_samples: u8,
     pub default_panels: [bool; 4],
+    pub last_panels: Option<[bool; 4]>,
+    pub json_line_numbers: bool,
+    pub default_payload_bytes: bool,
     pub default_scope: Scope,
     pub default_match: WordMatch,
     pub default_publish_qos: u8,
@@ -231,19 +381,29 @@ impl Default for Preferences {
         Self {
             brokers: vec![Broker::default()],
             active: 0,
+            startup_connection: StartupConnection::Connect,
+            connected_brokers: Vec::new(),
+            default_mqtt5: true,
             appearance: Appearance::Dark,
             accent_color: 0x3B82F6,
+            theme_preset: ThemePreset::default(),
             compact_rows: false,
             show_previews: true,
             topic_activity: true,
+            topic_pulse: TopicPulse::default(),
+            highlight_selection: true,
             show_counts: true,
             show_status: true,
+            show_rate_graph: true,
             animations: true,
             animation_speed: 50,
             rate_samples: 10,
             default_panels: [true, false, false, false],
-            default_scope: Scope::Topic,
-            default_match: WordMatch::All,
+            last_panels: None,
+            json_line_numbers: true,
+            default_payload_bytes: false,
+            default_scope: Scope::Both,
+            default_match: WordMatch::Any,
             default_publish_qos: 0,
             split_fraction: 0.5,
             shortcuts: Vec::new(),
@@ -259,6 +419,33 @@ impl Preferences {
         &self.brokers[self.active]
     }
 
+    pub fn broker_groups(&self) -> Vec<(Option<String>, Vec<usize>)> {
+        let mut groups: Vec<(Option<String>, Vec<usize>)> = Vec::new();
+        for (index, broker) in self.brokers.iter().enumerate() {
+            let group = broker
+                .group
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            if let Some((_, indices)) = groups.iter_mut().find(|(name, _)| match (name, group) {
+                (Some(existing), Some(group)) => existing.eq_ignore_ascii_case(group),
+                (None, None) => true,
+                _ => false,
+            }) {
+                indices.push(index);
+            } else {
+                groups.push((group.map(str::to_owned), vec![index]));
+            }
+        }
+        groups.sort_by(|(left, _), (right, _)| match (left, right) {
+            (Some(left), Some(right)) => left.to_lowercase().cmp(&right.to_lowercase()),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        groups
+    }
+
     pub fn validate_broker(&self, candidate: &Broker, editing: Option<usize>) -> Result<()> {
         ensure!(!candidate.name.is_empty(), "Enter a broker name.");
         ensure!(
@@ -270,7 +457,7 @@ impl Preferences {
                     && broker.name.eq_ignore_ascii_case(&candidate.name)),
             "A broker already uses that name."
         );
-        candidate.profile().validated()?;
+        candidate.connection(None).validated()?;
         Ok(())
     }
 
@@ -311,13 +498,36 @@ impl PreferenceStore {
             Ok(bytes) => {
                 serde_json::from_slice(&bytes).context("The settings file could not be read.")?
             }
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    && Self::open().is_ok_and(|standard| standard.0 == self.0) =>
+            {
+                match crate::flutter_migration::load_from_flutter()? {
+                    Some(imported) => {
+                        self.write(&imported)?;
+                        imported
+                    }
+                    None => Preferences::default(),
+                }
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Preferences::default(),
             Err(error) => return Err(error.into()),
         };
         if preferences.brokers.is_empty() {
             preferences.brokers.push(Broker::default());
         }
+        for broker in &mut preferences.brokers {
+            broker.group = broker.group.take().and_then(|group| {
+                let group = group.trim();
+                (!group.is_empty()).then(|| group.to_owned())
+            });
+        }
         preferences.active = preferences.active.min(preferences.brokers.len() - 1);
+        preferences
+            .connected_brokers
+            .retain(|index| *index < preferences.brokers.len());
+        preferences.connected_brokers.sort_unstable();
+        preferences.connected_brokers.dedup();
         preferences.split_fraction = preferences.split_fraction.clamp(0.25, 0.75);
         preferences.rate_samples = preferences.rate_samples.clamp(2, 50);
         Ok(preferences)
@@ -340,12 +550,106 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_old_single_filter_becomes_a_subscription_without_changing_its_qos() {
+        let broker: Broker = serde_json::from_str(
+            r#"{
+            "name":"Test","host":"localhost","port":1883,"mqtt5":false,
+            "filter":"site/+/temperature","qos":2
+        }"#,
+        )
+        .unwrap();
+        let connection = broker.connection(None).validated().unwrap();
+        assert_eq!(connection.protocol, Protocol::Mqtt311);
+        assert!(connection.tls.is_none());
+        assert_eq!(connection.subscriptions.len(), 1);
+        assert_eq!(connection.subscriptions[0].filter, "site/+/temperature");
+        assert_eq!(connection.subscriptions[0].qos, QoS::ExactlyOnce);
+        assert_eq!(connection.subscriptions[0].history_limit, None);
+    }
+
+    #[test]
+    fn pre_theme_settings_keep_the_existing_appearance_and_behavior() {
+        let settings: Preferences =
+            serde_json::from_str(r#"{"appearance":"light","accent_color":123456}"#).unwrap();
+
+        assert!(settings.appearance == Appearance::Light);
+        assert_eq!(settings.accent_color, 123456);
+        assert!(settings.theme_preset == ThemePreset::Graphite);
+        assert_eq!(settings.topic_pulse.millis(), 500);
+        assert!(settings.highlight_selection);
+        assert!(settings.show_rate_graph);
+        assert!(settings.json_line_numbers);
+        assert_eq!(settings.last_panels, None);
+        assert!(!settings.default_payload_bytes);
+        assert!(settings.startup_connection == StartupConnection::Connect);
+        assert!(settings.default_mqtt5);
+        assert!(settings.connected_brokers.is_empty());
+    }
+
+    #[test]
+    fn startup_preferences_restore_valid_broker_connections() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = PreferenceStore(directory.path().join("settings.json"));
+        let mut settings = Preferences::default();
+        settings.brokers.push(Broker {
+            name: "Second broker".into(),
+            ..Broker::default()
+        });
+        settings.startup_connection = StartupConnection::Last;
+        settings.connected_brokers = vec![1, 0, 1, 99];
+        settings.default_mqtt5 = false;
+        storage.write(&settings).unwrap();
+
+        let reopened = storage.read().unwrap();
+        assert!(reopened.startup_connection == StartupConnection::Last);
+        assert_eq!(reopened.connected_brokers, [0, 1]);
+        assert!(!reopened.default_mqtt5);
+    }
+
+    #[test]
+    fn broker_groups_are_sorted_and_legacy_colors_are_ignored() {
+        let legacy: Broker = serde_json::from_str(
+            r#"{"name":"Old","host":"localhost","color":16711680,"group":"  Office  "}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.group.as_deref(), Some("  Office  "));
+        assert!(!serde_json::to_string(&legacy).unwrap().contains("color"));
+
+        let mut settings = Preferences::default();
+        settings.brokers[0].name = "Ungrouped".into();
+        settings.brokers.push(Broker {
+            group: Some("Home".into()),
+            ..Broker::default()
+        });
+        settings.brokers.push(Broker {
+            group: Some("office".into()),
+            ..Broker::default()
+        });
+        settings.brokers.push(Broker {
+            group: Some("home".into()),
+            ..Broker::default()
+        });
+        assert_eq!(
+            settings.broker_groups(),
+            vec![
+                (Some("Home".into()), vec![1, 3]),
+                (Some("office".into()), vec![2]),
+                (None, vec![0]),
+            ]
+        );
+    }
+
+    #[test]
     fn settings_round_trip_and_variable_values_are_literal() {
         let directory = tempfile::tempdir().unwrap();
         let storage = PreferenceStore(directory.path().join("settings.json"));
         let mut settings = storage.read().unwrap();
         settings.appearance = Appearance::Light;
         settings.animation_speed = 80;
+        settings.theme_preset = ThemePreset::Forest;
+        settings.topic_pulse = TopicPulse::Extended;
+        settings.last_panels = Some([true, true, false, false]);
+        settings.json_line_numbers = false;
         settings.default_panels[2] = true;
         settings
             .variables
@@ -355,6 +659,10 @@ mod tests {
         let reopened = storage.read().unwrap();
         assert!(reopened.appearance == Appearance::Light);
         assert_eq!(reopened.animation_speed, 80);
+        assert!(reopened.theme_preset == ThemePreset::Forest);
+        assert_eq!(reopened.topic_pulse.millis(), 1000);
+        assert_eq!(reopened.last_panels, Some([true, true, false, false]));
+        assert!(!reopened.json_line_numbers);
         assert!(reopened.default_panels[2]);
         assert_eq!(
             reopened.interpolate("lab/${site}/temp").unwrap(),

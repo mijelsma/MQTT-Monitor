@@ -2,6 +2,9 @@
 #[path = "../../perf/capacity/gpui_probe.rs"]
 mod capacity_probe;
 mod charts;
+mod credentials;
+mod flutter_migration;
+mod icons;
 mod inspector;
 mod inspector_payload;
 mod monitor;
@@ -15,11 +18,11 @@ mod workspace_view;
 
 use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
-    WindowBounds, WindowOptions, actions, point, px, size,
+    WindowBounds, WindowOptions, actions, px, size,
 };
-use gpui_component::Root;
-use gpui_component_assets::Assets;
+use gpui_component::{Root, TitleBar};
 
+use icons::DesktopAssets;
 use workspace::Workspace;
 
 actions!(
@@ -37,7 +40,8 @@ actions!(
 );
 
 fn main() {
-    Application::new().with_assets(Assets).run(|cx: &mut App| {
+    let app = Application::new().with_assets(DesktopAssets);
+    app.run(|cx: &mut App| {
         gpui_component::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([
@@ -75,11 +79,14 @@ fn main() {
         if let Err(error) = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("MQTT Monitor".into()),
-                    appears_transparent: cfg!(target_os = "macos"),
-                    traffic_light_position: cfg!(target_os = "macos")
-                        .then(|| point(px(12.0), px(15.0))),
+                titlebar: Some(if cfg!(target_os = "macos") {
+                    TitleBar::title_bar_options()
+                } else {
+                    TitlebarOptions {
+                        title: Some("MQTT Monitor".into()),
+                        appears_transparent: false,
+                        traffic_light_position: None,
+                    }
                 }),
                 window_min_size: Some(size(px(620.0), px(430.0))),
                 ..Default::default()

@@ -7,7 +7,9 @@ use mqtt_monitor::ConnectionState;
 use serde_json::json;
 
 use crate::panel_motion::Panel;
-use crate::preferences::{Broker, ChartSource, Preferences, PublishDraft, Scope};
+use crate::preferences::{
+    Broker, ChartSource, Preferences, PublishDraft, Scope, StartupConnection,
+};
 use crate::workspace::{Page, Workspace};
 
 #[path = "interaction.rs"]
@@ -51,6 +53,7 @@ pub fn workspace(window: &mut Window, cx: &mut Context<Workspace>) -> Option<Wor
             ..Broker::default()
         }],
         default_scope: scope,
+        startup_connection: StartupConnection::Disconnected,
         ..Preferences::default()
     };
     if graph_count > 0 {

@@ -1,23 +1,30 @@
-use anyhow::{Context as _, Result, ensure};
+mod broker;
+
+use anyhow::{Result, ensure};
+use broker::BrokerEditor;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, SharedString, Window, div,
-    prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, ScrollHandle, SharedString,
+    Window, div, prelude::*, px, rgb,
 };
 use gpui_component::{
     Disableable, IconName, PixelsExt, Selectable, Sizable,
     button::{Button, ButtonCustomVariant, ButtonVariants},
     input::{Input, InputState},
+    scroll::ScrollableElement,
     slider::Slider,
     switch::Switch,
 };
 
+use crate::icons::MonitorIcon;
+use crate::monitor::state_name;
 use crate::panel_motion::Panel;
 use crate::preferences::{
-    Appearance, Broker, ChartSource, ChartStyle, Preferences, Scope, WordMatch,
+    Appearance, ChartSource, ChartStyle, Preferences, Scope, StartupConnection, ThemePreset,
+    TopicPulse, WordMatch,
 };
 use crate::theme::{Palette, contrast_foreground};
 use crate::workspace::{Page, Workspace};
-use crate::workspace_view::{window_drag_area, window_toolbar};
+use crate::workspace_view::window_drag_area;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
@@ -27,20 +34,33 @@ pub enum SettingsSection {
     Shortcuts,
     Monitoring,
     Interface,
+    Topics,
+    Inspector,
     Advanced,
     About,
 }
 
 impl SettingsSection {
-    const ALL: [Self; 8] = [
-        Self::Brokers,
-        Self::Dashboard,
-        Self::Variables,
-        Self::Shortcuts,
-        Self::Monitoring,
-        Self::Interface,
-        Self::Advanced,
-        Self::About,
+    const GROUPS: [(&'static str, &'static [Self]); 3] = [
+        (
+            "Workspace",
+            &[
+                Self::Interface,
+                Self::Topics,
+                Self::Inspector,
+                Self::Monitoring,
+            ],
+        ),
+        (
+            "MQTT",
+            &[
+                Self::Brokers,
+                Self::Dashboard,
+                Self::Variables,
+                Self::Shortcuts,
+            ],
+        ),
+        ("Application", &[Self::Advanced, Self::About]),
     ];
 
     fn title(self) -> &'static str {
@@ -48,9 +68,11 @@ impl SettingsSection {
             Self::Brokers => "Brokers",
             Self::Dashboard => "Dashboard",
             Self::Variables => "Variables",
-            Self::Shortcuts => "Shortcuts",
+            Self::Shortcuts => "Publishing",
             Self::Monitoring => "Monitoring",
-            Self::Interface => "User Interface",
+            Self::Interface => "Appearance",
+            Self::Topics => "Topic Tree",
+            Self::Inspector => "Inspector",
             Self::Advanced => "Advanced",
             Self::About => "About",
         }
@@ -58,28 +80,42 @@ impl SettingsSection {
 
     fn description(self) -> &'static str {
         match self {
-            Self::Brokers => "Configure MQTT brokers.",
+            Self::Brokers => "Manage groups, connections, protocols and topic filters.",
             Self::Dashboard => "Manage charts for the selected broker.",
             Self::Variables => "Reuse values in publish topics and payloads.",
-            Self::Shortcuts => "Manage your saved publish drafts.",
-            Self::Monitoring => "Configure live message-rate sampling.",
-            Self::Interface => "Appearance and layout preferences.",
+            Self::Shortcuts => "Choose publish defaults and manage your saved shortcuts.",
+            Self::Monitoring => {
+                "Configure traffic indicators and how the monitor searches messages."
+            }
+            Self::Interface => "Set the theme, accent and motion across the app.",
+            Self::Topics => "Choose how topics look and respond to incoming messages.",
+            Self::Inspector => "Set up payload previews and the panels you open with.",
             Self::Advanced => "Inspect the local runtime and storage.",
             Self::About => "MQTT Monitor for desktop.",
         }
     }
 
-    pub fn matches(self, query: &str) -> bool {
+    fn matches(self, query: &str) -> bool {
         let keywords = match self {
-            Self::Brokers => "connection host port subscription protocol mqtt qos add",
+            Self::Brokers => {
+                "group groups connection host port subscription protocol mqtt qos add tls ssl security authentication username password certificate client id history"
+            }
             Self::Dashboard => "charts graphs visualizations layout",
             Self::Variables => "variables interpolation placeholders templates",
-            Self::Shortcuts => "publish drafts shortcuts",
-            Self::Monitoring => "rate sample size search filtering qos",
+            Self::Shortcuts => "publish drafts shortcuts default qos",
+            Self::Monitoring => "rate sample size search filtering status bar graph",
             Self::Interface => {
-                "theme dark light density compact animation speed panels layout appearance topic preview badges accent"
+                "theme dark light system animation speed accent color colour graphite slate forest sand startup connect last disconnected default protocol"
             }
-            Self::Advanced => "memory storage history buffer advanced runtime diagnostics",
+            Self::Topics => {
+                "density compact comfortable layout payload previews badges counts activity pulse duration selection"
+            }
+            Self::Inspector => {
+                "panel startup layout restore detail history publish shortcuts payload bytes text json line numbers"
+            }
+            Self::Advanced => {
+                "memory storage history buffer advanced runtime diagnostics flutter migration import"
+            }
             Self::About => "version license about",
         };
         let index = format!("{} {keywords}", self.title().to_ascii_lowercase());
@@ -94,6 +130,8 @@ impl SettingsSection {
             Self::Shortcuts => IconName::Star,
             Self::Monitoring => IconName::ChartPie,
             Self::Interface => IconName::Palette,
+            Self::Topics => IconName::Folder,
+            Self::Inspector => IconName::PanelRight,
             Self::Advanced => IconName::Settings2,
             Self::About => IconName::Info,
         }
@@ -101,19 +139,9 @@ impl SettingsSection {
 }
 
 pub enum Editor {
-    Broker(BrokerEditor),
+    Broker(Box<BrokerEditor>),
     Variable(VariableEditor),
     Chart(ChartEditor),
-}
-
-pub struct BrokerEditor {
-    index: Option<usize>,
-    name: Entity<InputState>,
-    host: Entity<InputState>,
-    port: Entity<InputState>,
-    filter: Entity<InputState>,
-    mqtt5: bool,
-    qos: u8,
 }
 
 pub struct VariableEditor {
@@ -135,315 +163,548 @@ impl Workspace {
     pub fn settings_view(
         &self,
         theme: Palette,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sidebar_width = if window.viewport_size().width.as_f32() < 740.0 {
-            220.0
-        } else {
-            300.0
-        };
+        let page_id = self.section as usize * 8 + self.broker_editor_section();
+        let scroll = window
+            .use_keyed_state(("settings-scroll", page_id), cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
+        let compact = window.viewport_size().width.as_f32() < 780.0;
         let query = self
             .settings_search
             .read(cx)
             .value()
             .trim()
             .to_ascii_lowercase();
-        let visible_sections = SettingsSection::ALL
-            .into_iter()
-            .filter(|section| section.matches(&query))
-            .collect::<Vec<_>>();
         let sidebar = div()
-            .w(px(sidebar_width))
+            .w(px(if compact { 168.0 } else { 216.0 }))
             .flex_shrink_0()
             .h_full()
-            .bg(theme.surface)
+            .bg(theme.pane)
             .border_r_1()
             .border_color(theme.border)
             .flex()
             .flex_col()
-            .p(px(10.0))
-            .gap_1()
-            .when(!cfg!(target_os = "macos"), |sidebar| {
-                sidebar.child(
-                    div()
-                        .flex()
-                        .justify_start()
-                        .child(self.settings_back(theme, cx)),
-                )
-            })
+            .p(px(if compact { 9.0 } else { 14.0 }))
+            .pt_4()
+            .gap_3()
             .child(
-                div()
-                    .px(px(6.0))
-                    .pt_2()
-                    .pb_3()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(22.0))
-                            .font_weight(FontWeight::BOLD)
-                            .child("Settings"),
-                    )
-                    .child(
-                        Button::new("settings-find")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Search)
-                            .text_color(theme.muted)
-                            .tooltip("Find settings")
-                            .on_click(cx.listener(|view, _, window, cx| view.find(window, cx))),
-                    ),
+                Input::new(&self.settings_search)
+                    .small()
+                    .cleanable(true)
+                    .prefix(theme.icon(IconName::Search, theme.muted)),
             )
-            .when(self.settings_search_open, |pane| {
-                pane.child(
-                    Input::new(&self.settings_search)
-                        .small()
-                        .cleanable(true)
-                        .prefix(theme.icon(IconName::Search, theme.muted)),
-                )
-            })
             .child(
                 div()
                     .id("settings-navigation")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .when(visible_sections.is_empty(), |pane| {
-                        pane.child(
-                            div()
-                                .px_2()
-                                .py_3()
-                                .text_color(theme.secondary)
-                                .child("No matching settings"),
-                        )
-                    })
-                    .children(visible_sections.into_iter().map(|section| {
-                        let active = section == self.section;
-                        div()
-                            .id(("settings-section", section as usize))
-                            .h(px(38.0))
-                            .px_3()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .rounded(px(10.0))
-                            .cursor_pointer()
-                            .bg(if active {
-                                Hsla::from(theme.accent).opacity(0.13)
-                            } else {
-                                theme.surface.into()
-                            })
-                            .hover(|style| style.bg(theme.control))
-                            .child(theme.icon(
-                                section.icon(),
-                                if active { theme.accent } else { theme.muted },
-                            ))
-                            .child(
+                    .pb_2()
+                    .children(SettingsSection::GROUPS.into_iter().filter_map(
+                        |(label, sections)| {
+                            let mut visible = sections
+                                .iter()
+                                .copied()
+                                .filter(|section| section.matches(&query))
+                                .peekable();
+                            if visible.peek().is_none() {
+                                return None;
+                            }
+                            Some(
                                 div()
-                                    .flex_1()
-                                    .font_weight(if active {
-                                        gpui::FontWeight::SEMIBOLD
-                                    } else {
-                                        gpui::FontWeight::NORMAL
-                                    })
-                                    .child(section.title()),
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(3.0))
+                                    .pb_4()
+                                    .child(
+                                        div()
+                                            .px_2()
+                                            .pb_1()
+                                            .text_size(px(11.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.muted)
+                                            .child(label),
+                                    )
+                                    .children(
+                                        visible
+                                            .map(|section| self.settings_link(section, theme, cx)),
+                                    ),
                             )
-                            .child(
-                                theme
-                                    .icon(IconName::ChevronRight, theme.muted)
-                                    .size(px(13.0)),
-                            )
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.select_settings_section(section, window, cx);
-                            }))
-                    })),
+                        },
+                    )),
             );
-        let panel = if self.editor.is_some() {
-            self.editor_view(theme, cx)
-        } else {
-            match self.section {
-                SettingsSection::Brokers => self.brokers_view(theme, cx),
-                SettingsSection::Dashboard => self.chart_settings(theme, cx),
-                SettingsSection::Variables => self.variables_view(theme, cx),
-                SettingsSection::Shortcuts => self.shortcuts_view(theme, cx),
-                SettingsSection::Monitoring => self.monitoring_view(theme, cx),
-                SettingsSection::Interface => self.interface_view(theme, cx),
-                SettingsSection::Advanced => self.advanced_view(theme),
-                SettingsSection::About => self.about_view(theme),
-            }
-        };
-        let content = div().flex().flex_1().min_h_0().child(sidebar).child(
+        let padding = if compact { 17.0 } else { 24.0 };
+        let panel = if self.section.matches(&query) {
             div()
-                .id("settings-scroll")
-                .size_full()
-                .min_w_0()
-                .flex_1()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .max_w(px(760.0))
-                        .p_6()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_size(px(25.0))
-                                        .line_height(px(30.0))
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .child(self.section.title()),
-                                )
-                                .child(
-                                    div()
-                                        .text_color(theme.secondary)
-                                        .child(self.section.description()),
-                                ),
-                        )
-                        .child(panel),
-                ),
-        );
+                .when(self.editor.is_none(), |panel| {
+                    panel.child(self.settings_heading(
+                        self.section.icon(),
+                        self.section.title(),
+                        self.section.description(),
+                        theme,
+                    ))
+                })
+                .child(self.settings_panel(theme, window, cx))
+        } else {
+            let results = SettingsSection::GROUPS
+                .into_iter()
+                .flat_map(|(_, sections)| sections)
+                .copied()
+                .filter(|section| section.matches(&query))
+                .collect::<Vec<_>>();
+            div()
+                .child(self.settings_heading(
+                    IconName::Search,
+                    if results.is_empty() {
+                        "No matching settings"
+                    } else {
+                        "Search results"
+                    },
+                    if results.is_empty() {
+                        "Try a different search term."
+                    } else {
+                        "Choose a section to see its settings."
+                    },
+                    theme,
+                ))
+                .when(!results.is_empty(), |pane| {
+                    pane.child(
+                        theme.surface().p_2().flex().flex_col().gap_1().children(
+                            results
+                                .into_iter()
+                                .map(|section| self.settings_link(section, theme, cx)),
+                        ),
+                    )
+                })
+        };
+        let back = Button::new("settings-back")
+            .small()
+            .ghost()
+            .icon(IconName::ChevronLeft)
+            .label(match self.settings_origin() {
+                Page::Dashboard => "Dashboard",
+                Page::Monitor | Page::Settings => "Monitor",
+            })
+            .text_color(theme.secondary)
+            .tooltip("Leave settings")
+            .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx)));
         div()
             .size_full()
             .flex()
             .flex_col()
-            .when(cfg!(target_os = "macos"), |page| {
-                page.child(
-                    window_toolbar(theme, window)
-                        .child(self.settings_back(theme, cx))
-                        .child(window_drag_area("settings-window-drag").flex_1()),
-                )
-            })
-            .child(content)
-            .into_any_element()
-    }
-
-    fn settings_back(&self, theme: Palette, cx: &mut Context<Self>) -> Button {
-        Button::new("settings-back")
-            .ghost()
-            .icon(IconName::ChevronLeft)
-            .label("Back")
-            .text_color(theme.accent)
-            .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx)))
-    }
-
-    fn brokers_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let brokers = self
-            .preferences
-            .brokers
-            .iter()
-            .enumerate()
-            .map(|(index, broker)| {
-                let active = index == self.preferences.active;
+            .child(
                 div()
+                    .h(px(47.0))
+                    .px_3()
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .gap_3()
-                    .px(px(14.0))
-                    .h(px(58.0))
-                    .child(div().w(px(3.0)).h(px(28.0)).rounded_full().bg(if active {
-                        theme.success
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(back)
+                    .child(div().w(px(1.0)).h(px(17.0)).bg(theme.border))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                    .child(window_drag_area("settings-window-drag").flex_1()),
+            )
+            .child(
+                div().flex().flex_1().min_h_0().child(sidebar).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .child(
+                            div()
+                                .id(("settings-content", page_id))
+                                .relative()
+                                .flex_1()
+                                .min_h_0()
+                                .min_w_0()
+                                .overflow_y_scroll()
+                                .track_scroll(&scroll)
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .max_w(px(848.0))
+                                        .mx_auto()
+                                        .px(px(padding))
+                                        .pt(px(padding))
+                                        .pb_6()
+                                        .child(panel),
+                                )
+                                .vertical_scrollbar(&scroll),
+                        )
+                        .when(
+                            self.editor.is_some() && self.section.matches(&query),
+                            |content| content.child(self.editor_footer(theme, padding, cx)),
+                        ),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn settings_link(
+        &self,
+        section: SettingsSection,
+        theme: Palette,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let active = section == self.section;
+        Button::new(("settings-section", section as usize))
+            .ghost()
+            .w_full()
+            .h(px(34.0))
+            .px_2p5()
+            .justify_start()
+            .cursor_pointer()
+            .rounded(px(7.0))
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(if active {
+                        theme.selected.into()
                     } else {
-                        theme.accent
-                    }))
+                        gpui::transparent_black()
+                    })
+                    .hover(if active {
+                        theme.selected.into()
+                    } else {
+                        theme.control.into()
+                    })
+                    .active(theme.selected.into())
+                    .foreground(theme.primary.into())
+                    .border(if active {
+                        Hsla::from(theme.accent).opacity(0.30)
+                    } else {
+                        gpui::transparent_black()
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        theme
+                            .icon(
+                                section.icon(),
+                                if active { theme.accent } else { theme.muted },
+                            )
+                            .size(px(15.0)),
+                    )
                     .child(
                         div()
-                            .id(("broker-edit", index))
-                            .flex_1()
-                            .min_w_0()
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.edit_broker(Some(index), None, window, cx)
-                            }))
-                            .child(
-                                div()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .truncate()
-                                    .child(broker.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(theme.secondary)
-                                    .truncate()
-                                    .child(broker.endpoint()),
-                            ),
+                            .font_weight(if active {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if active {
+                                theme.primary
+                            } else {
+                                theme.secondary
+                            })
+                            .child(section.title()),
+                    ),
+            )
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.select_settings_section(section, window, cx);
+            }))
+    }
+
+    fn settings_heading(
+        &self,
+        icon: IconName,
+        title: &'static str,
+        description: &'static str,
+        theme: Palette,
+    ) -> gpui::Div {
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .pb_5()
+            .mb_4()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .size(px(43.0))
+                    .flex_shrink_0()
+                    .rounded(px(10.0))
+                    .bg(theme.selected)
+                    .border_1()
+                    .border_color(Hsla::from(theme.accent).opacity(0.28))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(theme.icon(icon, theme.accent).size(px(20.0))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(23.0))
+                            .line_height(px(27.0))
+                            .font_weight(FontWeight::BOLD)
+                            .child(title),
                     )
-                    .child(if active {
-                        theme.badge("Active", theme.success).into_any_element()
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme.secondary)
+                            .child(description),
+                    ),
+            )
+    }
+
+    fn settings_panel(
+        &self,
+        theme: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.editor.is_some() {
+            return self.editor_view(theme, cx);
+        }
+        match self.section {
+            SettingsSection::Brokers => self.brokers_view(theme, cx),
+            SettingsSection::Dashboard => self.chart_settings(theme, cx),
+            SettingsSection::Variables => self.variables_view(theme, cx),
+            SettingsSection::Shortcuts => self.publishing_view(theme, cx),
+            SettingsSection::Monitoring => self.monitoring_view(theme, cx),
+            SettingsSection::Interface => self.interface_view(theme, window, cx),
+            SettingsSection::Topics => self.topic_settings(theme, cx),
+            SettingsSection::Inspector => self.inspector_settings(theme, cx),
+            SettingsSection::Advanced => self.advanced_view(theme, cx),
+            SettingsSection::About => self.about_view(theme),
+        }
+    }
+
+    fn brokers_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let grouped = self
+            .preferences
+            .brokers
+            .iter()
+            .any(|broker| broker.group.is_some());
+        let brokers = self
+            .preferences
+            .broker_groups()
+            .into_iter()
+            .enumerate()
+            .flat_map(|(group_index, (group, indices))| {
+                let mut elements = Vec::new();
+                if grouped {
+                    elements.push(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .when(group_index > 0, |header| {
+                                header.border_t_1().border_color(theme.border)
+                            })
+                            .bg(theme.input)
+                            .text_size(px(10.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.secondary)
+                            .child(group.unwrap_or_else(|| "Ungrouped".into()))
+                            .into_any_element(),
+                    );
+                }
+                for (position, index) in indices.into_iter().enumerate() {
+                    let broker = &self.preferences.brokers[index];
+                    let active = index == self.preferences.active;
+                    let connected = self
+                        .broker_monitor(index)
+                        .is_some_and(crate::monitor::Monitor::active);
+                    let connection = self
+                        .broker_monitor(index)
+                        .map_or("Disconnected", |monitor| state_name(monitor.connection()));
+                    let status_color = if connected {
+                        theme.success
                     } else {
-                        Button::new(("use-broker", index))
-                            .small()
-                            .outline()
-                            .label("Use")
-                            .on_click(
-                                cx.listener(move |view, _, _, cx| view.choose_broker(index, cx)),
-                            )
-                            .into_any_element()
-                    })
-                    .child(
-                        Button::new(("duplicate-broker", index))
-                            .small()
-                            .ghost()
-                            .icon(IconName::Copy)
-                            .tooltip("Duplicate broker")
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.edit_broker(None, Some(index), window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new(("delete-broker", index))
-                            .small()
-                            .ghost()
-                            .icon(IconName::Delete)
-                            .tooltip("Delete broker")
-                            .disabled(self.preferences.brokers.len() == 1)
-                            .text_color(theme.error)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.confirm_delete_broker = Some(index);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new(("open-broker", index))
-                            .small()
-                            .ghost()
-                            .icon(IconName::ChevronRight)
-                            .tooltip("Edit broker")
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.edit_broker(Some(index), None, window, cx)
-                            })),
-                    )
+                        theme.muted
+                    };
+                    let subscriptions = broker.subscriptions().len();
+                    let row = div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_3()
+                        .when(position > 0, |row| {
+                            row.border_t_1().border_color(theme.border)
+                        })
+                        .child(
+                            div()
+                                .size(px(31.0))
+                                .rounded(px(7.0))
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(Hsla::from(theme.accent).opacity(0.14))
+                                .child(theme.icon(IconName::Inbox, theme.accent).size(px(16.0))),
+                        )
+                        .child(
+                            div()
+                                .id(("broker-edit", index))
+                                .flex_1()
+                                .min_w_0()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.edit_broker(Some(index), None, window, cx)
+                                }))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .truncate()
+                                        .child(broker.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .text_size(px(11.0))
+                                        .text_color(theme.secondary)
+                                        .child(
+                                            div()
+                                                .size(px(6.0))
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(status_color),
+                                        )
+                                        .child(div().flex_shrink_0().child(connection))
+                                        .child(div().min_w_0().truncate().child(format!(
+                                            "· {} · {} · {subscriptions} {}",
+                                            broker.endpoint(),
+                                            if broker.mqtt5 { "MQTT 5" } else { "MQTT 3.1.1" },
+                                            if subscriptions == 1 {
+                                                "filter"
+                                            } else {
+                                                "filters"
+                                            },
+                                        ))),
+                                ),
+                        )
+                        .child(if active {
+                            theme.badge("Viewing", theme.accent).into_any_element()
+                        } else {
+                            Button::new(("use-broker", index))
+                                .small()
+                                .ghost()
+                                .icon(IconName::ArrowRight)
+                                .tooltip("View this broker's topics")
+                                .text_color(theme.accent)
+                                .on_click(
+                                    cx.listener(move |view, _, _, cx| {
+                                        view.choose_broker(index, cx)
+                                    }),
+                                )
+                                .into_any_element()
+                        })
+                        .child(
+                            div()
+                                .h(px(24.0))
+                                .w(px(1.0))
+                                .flex_shrink_0()
+                                .bg(theme.border),
+                        )
+                        .child(
+                            Button::new(("broker-connection", index))
+                                .small()
+                                .ghost()
+                                .icon(if connected {
+                                    MonitorIcon::Disconnect
+                                } else {
+                                    MonitorIcon::Connect
+                                })
+                                .tooltip(if connected {
+                                    "Disconnect broker"
+                                } else {
+                                    "Connect broker"
+                                })
+                                .text_color(if connected {
+                                    theme.secondary
+                                } else {
+                                    theme.success
+                                })
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    if connected {
+                                        view.disconnect_broker(index, cx);
+                                    } else {
+                                        view.connect_broker(index, cx);
+                                    }
+                                })),
+                        )
+                        .child(
+                            Button::new(("open-broker", index))
+                                .small()
+                                .ghost()
+                                .icon(IconName::Settings2)
+                                .tooltip("Edit broker settings")
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.edit_broker(Some(index), None, window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new(("duplicate-broker", index))
+                                .small()
+                                .ghost()
+                                .icon(IconName::Copy)
+                                .tooltip("Duplicate broker")
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.edit_broker(None, Some(index), window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new(("delete-broker", index))
+                                .small()
+                                .ghost()
+                                .icon(IconName::Delete)
+                                .tooltip("Delete broker")
+                                .disabled(self.preferences.brokers.len() == 1)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.confirm_delete_broker = Some(index);
+                                    cx.notify();
+                                })),
+                        );
+                    elements.push(row.into_any_element());
+                }
+                elements
             });
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "CONNECTIONS"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(section_title(theme, "Saved profiles"))
+                    .child(
+                        Button::new("add-broker")
+                            .primary()
+                            .small()
+                            .icon(IconName::Plus)
+                            .label("Add broker")
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.edit_broker(None, None, window, cx)
+                            })),
+                    ),
+            )
             .child(theme.surface().children(brokers))
             .when_some(self.confirm_delete_broker, |pane, index| {
                 pane.child(self.delete_broker_confirmation(index, theme, cx))
             })
-            .child(
-                div().px_6().child(
-                    Button::new("add-broker")
-                        .primary()
-                        .icon(IconName::Plus)
-                        .label("Add Broker")
-                        .w_full()
-                        .h(px(44.0))
-                        .rounded_full()
-                        .on_click(cx.listener(|view, _, window, cx| {
-                            view.edit_broker(None, None, window, cx)
-                        })),
-                ),
-            )
             .into_any_element()
     }
 
@@ -474,174 +735,396 @@ impl Workspace {
                     .danger()
                     .label("Delete")
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        if view.preferences.brokers.len() > 1 {
-                            if index == view.preferences.active {
-                                view.choose_broker(usize::from(index == 0), cx);
-                            }
-                            let broker = view.preferences.brokers.remove(index);
-                            if view.preferences.active > index {
-                                view.preferences.active -= 1;
-                            }
-                            view.preferences.charts.remove(&broker.name);
+                        if let Err(error) = view.remove_broker(index, cx) {
+                            view.report(error.to_string(), true, cx);
                         }
-                        view.confirm_delete_broker = None;
-                        view.save(cx);
                     })),
             )
             .into_any_element()
     }
 
-    fn interface_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let appearance = self.preferences.appearance;
+    fn interface_view(
+        &self,
+        theme: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let compact = window.viewport_size().width.as_f32() < 780.0;
         let theme_choices = [
+            (ThemePreset::Graphite, "Graphite"),
+            (ThemePreset::Slate, "Slate"),
+            (ThemePreset::Forest, "Forest"),
+            (ThemePreset::Sand, "Sand"),
+        ];
+        let modes = [
             (Appearance::System, "System", IconName::Frame),
             (Appearance::Light, "Light", IconName::Sun),
             (Appearance::Dark, "Dark", IconName::Moon),
         ];
-        let palette = [
-            ("Indigo", 0x6366F1),
-            ("Violet", 0x8B5CF6),
-            ("Pink", 0xEC4899),
-            ("Red", 0xEF4444),
-            ("Orange", 0xF97316),
-            ("Amber", 0xF59E0B),
-            ("Green", 0x22C55E),
-            ("Emerald", 0x10B981),
-            ("Teal", 0x14B8A6),
-            ("Cyan", 0x06B6D4),
-            ("Sky", 0x0EA5E9),
+        let colors = [
             ("Blue", 0x3B82F6),
+            ("Sky", 0x0EA5E9),
+            ("Cyan", 0x06B6D4),
+            ("Teal", 0x14B8A6),
+            ("Emerald", 0x10B981),
+            ("Green", 0x22C55E),
+            ("Amber", 0xF59E0B),
+            ("Orange", 0xF97316),
+            ("Red", 0xEF4444),
+            ("Pink", 0xEC4899),
+            ("Violet", 0x8B5CF6),
+            ("Indigo", 0x6366F1),
         ];
+        let dark = Palette::dark(self.preferences.appearance, window.appearance());
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "APPEARANCE"))
+            .child(section_title(theme, "Color theme"))
+            .children(
+                theme_choices
+                    .chunks(if compact { 2 } else { 4 })
+                    .map(|row| {
+                        div()
+                            .flex()
+                            .gap_2()
+                            .children(row.iter().copied().map(|(preset, name)| {
+                                let preview =
+                                    Palette::new(dark, self.preferences.accent_color, preset);
+                                let active = self.preferences.theme_preset == preset;
+                                Button::new(("theme-preset", preset as usize))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(104.0))
+                                    .px_2p5()
+                                    .flex_col()
+                                    .map(|mut button| {
+                                        button.style().align_items =
+                                            Some(gpui::AlignItems::Stretch);
+                                        button
+                                    })
+                                    .cursor_pointer()
+                                    .rounded(px(9.0))
+                                    .custom(
+                                        ButtonCustomVariant::new(cx)
+                                            .color(theme.surface.into())
+                                            .hover(theme.control.into())
+                                            .active(theme.selected.into())
+                                            .foreground(theme.primary.into())
+                                            .border(
+                                                if active { theme.accent } else { theme.border }
+                                                    .into(),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_2()
+                                            .child(theme_thumbnail(preview))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .gap_1()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(theme.primary)
+                                                    .child(name)
+                                                    .when(active, |row| {
+                                                        row.child(
+                                                            theme
+                                                                .icon(
+                                                                    IconName::CircleCheck,
+                                                                    theme.accent,
+                                                                )
+                                                                .size(px(15.0)),
+                                                        )
+                                                    }),
+                                            ),
+                                    )
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        view.preferences.theme_preset = preset;
+                                        view.update_theme(window, cx);
+                                        view.save(cx);
+                                    }))
+                            }))
+                    }),
+            )
             .child(
                 theme
                     .surface()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
+                    .child(setting_row(
+                        theme,
+                        "Theme mode",
+                        "Follow your system or choose light or dark.",
+                        div().flex().gap_1().children(modes.into_iter().map(
+                            |(mode, label, icon)| {
+                                appearance_choice(
+                                    ("appearance-choice", mode as usize),
+                                    label,
+                                    self.preferences.appearance == mode,
+                                    theme,
+                                    cx,
+                                )
+                                .small()
+                                .icon(icon)
+                                .label(label)
+                                .on_click(cx.listener(
+                                    move |view, _, window, cx| {
+                                        view.preferences.appearance = mode;
+                                        view.update_theme(window, cx);
+                                        view.save(cx);
+                                    },
+                                ))
+                            },
+                        )),
+                    ))
+                    .child(setting_row(
+                        theme,
+                        "Accent color",
+                        "Applied to controls, selections and pulses.",
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .w(px(if compact { 175.0 } else { 348.0 }))
+                            .justify_end()
+                            .gap(px(5.0))
+                            .children(colors.into_iter().map(|(name, value)| {
+                                let color = rgb(value);
+                                let active = self.preferences.accent_color == value;
+                                Button::new(("accent-choice", value as usize))
+                                    .small()
+                                    .size(px(24.0))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.0))
+                                    .tooltip(name)
+                                    .custom(
+                                        ButtonCustomVariant::new(cx)
+                                            .color(color.into())
+                                            .hover(Hsla::from(color).opacity(0.75))
+                                            .active(color.into())
+                                            .foreground(contrast_foreground(color).into())
+                                            .border(if active {
+                                                theme.primary.into()
+                                            } else {
+                                                gpui::transparent_black()
+                                            }),
+                                    )
+                                    .when(active, |button| button.icon(IconName::Check))
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        view.preferences.accent_color = value;
+                                        view.update_theme(window, cx);
+                                        view.save(cx);
+                                    }))
+                            })),
+                    )),
+            )
+            .child(section_title(theme, "Connection at startup"))
+            .child(
+                theme
+                    .surface()
                     .child(
-                        appearance_row(theme, "Theme Mode").child(div().flex().gap_1().children(
-                            theme_choices.into_iter().enumerate().map(
-                                |(index, (choice, name, icon))| {
-                                    let active = appearance == choice;
+                        div()
+                            .p_4()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .child(div().text_size(px(12.0)).text_color(theme.secondary).child(
+                                "Choose which broker connections to open when the app starts.",
+                            ))
+                            .children(
+                                StartupConnection::ALL
+                                    .chunks(if compact { 1 } else { 3 })
+                                    .map(|modes| {
+                                        div().flex().gap_2().children(modes.iter().copied().map(
+                                            |mode| {
+                                                let active =
+                                                    self.preferences.startup_connection == mode;
+                                                let (icon, description) = match mode {
+                                                    StartupConnection::Connect => {
+                                                        (MonitorIcon::Connect, "Selected broker")
+                                                    }
+                                                    StartupConnection::Last => (
+                                                        MonitorIcon::History,
+                                                        "Previous connections",
+                                                    ),
+                                                    StartupConnection::Disconnected => {
+                                                        (MonitorIcon::Disconnect, "Start offline")
+                                                    }
+                                                };
+                                                Button::new(("startup-connection", mode as usize))
+                                                .flex_1()
+                                                .min_w_0()
+                                                .h(px(if compact { 62.0 } else { 78.0 }))
+                                                .px_3()
+                                                .rounded(px(9.0))
+                                                .flex_col()
+                                                .map(|mut button| {
+                                                    button.style().align_items =
+                                                        Some(gpui::AlignItems::Stretch);
+                                                    button
+                                                })
+                                                .custom(
+                                                    ButtonCustomVariant::new(cx)
+                                                        .color(if active {
+                                                            theme.selected.into()
+                                                        } else {
+                                                            theme.input.into()
+                                                        })
+                                                        .hover(theme.control.into())
+                                                        .active(theme.selected.into())
+                                                        .foreground(theme.primary.into())
+                                                        .border(if active {
+                                                            theme.accent.into()
+                                                        } else {
+                                                            theme.border.into()
+                                                        }),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .w_full()
+                                                        .min_w_0()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .gap_1()
+                                                        .child(
+                                                            div()
+                                                                .flex()
+                                                                .items_center()
+                                                                .gap_2()
+                                                                .child(
+                                                                    theme
+                                                                        .icon(
+                                                                            icon,
+                                                                            if active {
+                                                                                theme.accent
+                                                                            } else {
+                                                                                theme.secondary
+                                                                            },
+                                                                        )
+                                                                        .size(px(17.0)),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .font_weight(
+                                                                            FontWeight::SEMIBOLD,
+                                                                        )
+                                                                        .child(mode.label()),
+                                                                ),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(11.0))
+                                                                .text_color(theme.secondary)
+                                                                .child(description),
+                                                        ),
+                                                )
+                                                .on_click(cx.listener(move |view, _, _, cx| {
+                                                    view.preferences.startup_connection = mode;
+                                                    view.save(cx);
+                                                }))
+                                            },
+                                        ))
+                                    }),
+                            ),
+                    )
+                    .child(setting_row(
+                        theme,
+                        "Default broker protocol",
+                        "Used when you add a new broker profile.",
+                        div().flex().gap_1().children(
+                            [(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].into_iter().map(
+                                |(mqtt5, label)| {
                                     appearance_choice(
-                                        ("appearance-choice", index),
-                                        name,
-                                        active,
+                                        ("default-protocol", usize::from(mqtt5)),
+                                        label,
+                                        self.preferences.default_mqtt5 == mqtt5,
                                         theme,
                                         cx,
                                     )
-                                    .h(px(59.0))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(theme.icon(
-                                                icon,
-                                                if active {
-                                                    theme.on_accent
-                                                } else {
-                                                    theme.primary
-                                                },
-                                            ))
-                                            .child(div().text_size(px(11.0)).child(name)),
-                                    )
+                                    .small()
+                                    .label(label)
                                     .on_click(cx.listener(
-                                        move |view, _, window, cx| {
-                                            view.preferences.appearance = choice;
-                                            view.update_theme(window, cx);
+                                        move |view, _, _, cx| {
+                                            view.preferences.default_mqtt5 = mqtt5;
                                             view.save(cx);
                                         },
                                     ))
                                 },
                             ),
-                        )),
-                    )
-                    .child(
-                        appearance_row(theme, "Accent color").child(
-                            div().flex().flex_wrap().gap(px(7.0)).children(
-                                palette
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(index, (name, value))| {
-                                        let color = rgb(value);
-                                        let active = self.preferences.accent_color == value;
-                                        Button::new(("accent-choice", index))
-                                            .small()
-                                            .size(px(28.0))
-                                            .flex_shrink_0()
-                                            .rounded(px(6.0))
-                                            .tooltip(name)
-                                            .custom(
-                                                ButtonCustomVariant::new(cx)
-                                                    .color(color.into())
-                                                    .hover(Hsla::from(color).opacity(0.75))
-                                                    .active(color.into())
-                                                    .foreground(contrast_foreground(color).into())
-                                                    .border(if active {
-                                                        theme.primary.into()
-                                                    } else {
-                                                        gpui::transparent_black()
-                                                    }),
-                                            )
-                                            .when(active, |button| button.icon(IconName::Check))
-                                            .on_click(cx.listener(move |view, _, window, cx| {
-                                                view.preferences.accent_color = value;
-                                                view.update_theme(window, cx);
-                                                view.save(cx);
-                                            }))
-                                    }),
-                            ),
                         ),
-                    )
-                    .child(
-                        appearance_row(theme, "Display density").child(
-                            div().flex().gap_1().children(
-                                [(false, "Comfortable"), (true, "Compact")]
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(index, (compact, label))| {
-                                        appearance_choice(
-                                            ("density", index),
-                                            label,
-                                            self.preferences.compact_rows == compact,
-                                            theme,
-                                            cx,
-                                        )
-                                        .h(px(34.0))
-                                        .label(label)
-                                        .text_size(px(11.0))
-                                        .on_click(
-                                            cx.listener(move |view, _, _, cx| {
-                                                view.preferences.compact_rows = compact;
-                                                view.reset_topic_scroll();
-                                                view.save(cx);
-                                            }),
-                                        )
-                                    }),
-                            ),
-                        ),
-                    )
-                    .child(Self::toggle(
-                        theme,
-                        "status",
-                        "Status bar",
-                        "Show the broker, protocol, and message rate.",
-                        self.preferences.show_status,
-                        |prefs, checked| prefs.show_status = checked,
-                        cx,
                     )),
             )
-            .child(section_title(theme, "TOPIC TREE"))
+            .child(section_title(theme, "Motion"))
             .child(
                 theme
                     .surface()
+                    .child(Self::toggle(
+                        theme,
+                        "motion",
+                        "Interface animations",
+                        "Animate topic disclosure and inspector transitions.",
+                        self.preferences.animations,
+                        |prefs, checked| prefs.animations = checked,
+                        cx,
+                    ))
+                    .when(self.preferences.animations, |card| {
+                        card.child(setting_row(
+                            theme,
+                            "Animation speed",
+                            "Adjust the speed of inspector transitions.",
+                            div()
+                                .w(px(150.0))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(Slider::new(&self.animation_speed).w(px(103.0)))
+                                .child(format!("{}%", self.preferences.animation_speed)),
+                        ))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn topic_settings(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_title(theme, "Rows"))
+            .child(
+                theme
+                    .surface()
+                    .child(setting_row(
+                        theme,
+                        "Display density",
+                        "Choose how much space each topic row uses.",
+                        div().flex().gap_1().children(
+                            [(false, "Comfortable"), (true, "Compact")].into_iter().map(
+                                |(compact, label)| {
+                                    appearance_choice(
+                                        ("density", usize::from(compact)),
+                                        label,
+                                        self.preferences.compact_rows == compact,
+                                        theme,
+                                        cx,
+                                    )
+                                    .small()
+                                    .label(label)
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.preferences.compact_rows = compact;
+                                            view.reset_topic_scroll();
+                                            view.save(cx);
+                                        },
+                                    ))
+                                },
+                            ),
+                        ),
+                    ))
                     .child(Self::toggle(
                         theme,
                         "previews",
@@ -662,57 +1145,139 @@ impl Workspace {
                     ))
                     .child(Self::toggle(
                         theme,
-                        "topic-activity",
-                        "Highlight topic activity",
-                        "Briefly highlight topics and branches when messages arrive.",
-                        self.preferences.topic_activity,
-                        |prefs, checked| prefs.topic_activity = checked,
+                        "highlight-selection",
+                        "Selection background",
+                        "Tint the whole row of the selected topic.",
+                        self.preferences.highlight_selection,
+                        |prefs, checked| prefs.highlight_selection = checked,
                         cx,
                     )),
             )
-            .child(section_title(theme, "ANIMATIONS"))
+            .child(section_title(theme, "Live activity"))
             .child(
                 theme
                     .surface()
                     .child(Self::toggle(
                         theme,
-                        "motion",
-                        "Inspector animations",
-                        "Ease panel height as sections open and close.",
-                        self.preferences.animations,
-                        |prefs, checked| prefs.animations = checked,
+                        "topic-activity",
+                        "Highlight topic activity",
+                        "Pulse topics and their parent branches as messages arrive.",
+                        self.preferences.topic_activity,
+                        |prefs, checked| prefs.topic_activity = checked,
                         cx,
                     ))
-                    .when(self.preferences.animations, |card| {
+                    .when(self.preferences.topic_activity, |card| {
                         card.child(setting_row(
                             theme,
-                            "Animation speed",
-                            "Adjust the speed of inspector transitions.",
-                            div()
-                                .w(px(158.0))
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(Slider::new(&self.animation_speed).w(px(106.0)))
-                                .child(format!("{}%", self.preferences.animation_speed)),
+                            "Pulse duration",
+                            "How long the activity highlight takes to fade.",
+                            div().flex().gap_1().children(
+                                [
+                                    (TopicPulse::Brief, "0.25 s"),
+                                    (TopicPulse::Standard, "0.5 s"),
+                                    (TopicPulse::Extended, "1 s"),
+                                ]
+                                .into_iter()
+                                .map(|(pulse, label)| {
+                                    appearance_choice(
+                                        ("topic-pulse", pulse as usize),
+                                        label,
+                                        self.preferences.topic_pulse == pulse,
+                                        theme,
+                                        cx,
+                                    )
+                                    .small()
+                                    .label(label)
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.preferences.topic_pulse = pulse;
+                                            view.save(cx);
+                                        },
+                                    ))
+                                }),
+                            ),
                         ))
                     }),
             )
-            .child(section_title(theme, "INSPECTOR AT STARTUP"))
+            .into_any_element()
+    }
+
+    fn inspector_settings(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let remember = self.preferences.last_panels.is_some();
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_title(theme, "Payload reader"))
             .child(
                 theme
                     .surface()
-                    .children(Panel::ALL.into_iter().map(|panel| {
-                        Self::toggle(
-                            theme,
-                            ("default-panel", panel.index()),
-                            panel.name(),
-                            "Start with this section expanded.",
-                            self.preferences.default_panels[panel.index()],
-                            move |prefs, checked| prefs.default_panels[panel.index()] = checked,
-                            cx,
-                        )
-                    })),
+                    .child(setting_row(
+                        theme,
+                        "Default payload view",
+                        "Choose the format the inspector starts in.",
+                        div().flex().gap_1().children(
+                            [(false, "Text"), (true, "Bytes")]
+                                .into_iter()
+                                .map(|(bytes, label)| {
+                                    appearance_choice(
+                                        ("default-payload", usize::from(bytes)),
+                                        label,
+                                        self.preferences.default_payload_bytes == bytes,
+                                        theme,
+                                        cx,
+                                    )
+                                    .small()
+                                    .label(label)
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.preferences.default_payload_bytes = bytes;
+                                            view.payload_bytes = bytes;
+                                            view.save(cx);
+                                        },
+                                    ))
+                                }),
+                        ),
+                    ))
+                    .child(Self::toggle(
+                        theme,
+                        "line-numbers",
+                        "JSON line numbers",
+                        "Show line numbers next to formatted JSON.",
+                        self.preferences.json_line_numbers,
+                        |prefs, checked| prefs.json_line_numbers = checked,
+                        cx,
+                    )),
+            )
+            .child(section_title(theme, "Panels at startup"))
+            .child(
+                theme
+                    .surface()
+                    .child(setting_row(
+                        theme,
+                        "Restore last open panels",
+                        "Reopen the panels you were using when you quit.",
+                        Switch::new("remember-panels")
+                            .checked(remember)
+                            .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                view.preferences.last_panels = checked
+                                    .then(|| Panel::ALL.map(|panel| view.panels.is_open(panel)));
+                                view.save(cx);
+                            })),
+                    ))
+                    .when(!remember, |card| {
+                        card.children(Panel::ALL.into_iter().map(|panel| {
+                            Self::toggle(
+                                theme,
+                                ("default-panel", panel.index()),
+                                panel.name(),
+                                "Start with this panel expanded.",
+                                self.preferences.default_panels[panel.index()],
+                                move |prefs, checked| prefs.default_panels[panel.index()] = checked,
+                                cx,
+                            )
+                        }))
+                    }),
             )
             .into_any_element()
     }
@@ -722,7 +1287,32 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "RATE SAMPLING"))
+            .child(section_title(theme, "Status bar"))
+            .child(
+                theme
+                    .surface()
+                    .child(Self::toggle(
+                        theme,
+                        "status",
+                        "Status bar",
+                        "Show the connection, message count and rate.",
+                        self.preferences.show_status,
+                        |prefs, checked| prefs.show_status = checked,
+                        cx,
+                    ))
+                    .when(self.preferences.show_status, |card| {
+                        card.child(Self::toggle(
+                            theme,
+                            "rate-graph",
+                            "Traffic graph",
+                            "Plot the recent message rate in the status bar.",
+                            self.preferences.show_rate_graph,
+                            |prefs, checked| prefs.show_rate_graph = checked,
+                            cx,
+                        ))
+                    }),
+            )
+            .child(section_title(theme, "Rate sampling"))
             .child(
                 theme
                     .surface()
@@ -768,7 +1358,7 @@ impl Workspace {
                             .child("50"),
                     ),
             )
-            .child(section_title(theme, "SEARCH DEFAULTS"))
+            .child(section_title(theme, "Search defaults"))
             .child(
                 theme
                     .surface()
@@ -817,7 +1407,15 @@ impl Workspace {
                         ),
                     )),
             )
-            .child(section_title(theme, "PUBLISHING"))
+            .into_any_element()
+    }
+
+    fn publishing_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_title(theme, "Defaults"))
             .child(theme.surface().child(setting_row(
                 theme,
                 "Default publish QoS",
@@ -835,10 +1433,12 @@ impl Workspace {
                         }))
                 })),
             )))
+            .child(section_title(theme, "Shortcuts"))
+            .child(self.shortcuts_view(theme, cx))
             .into_any_element()
     }
 
-    fn advanced_view(&self, theme: Palette) -> AnyElement {
+    fn advanced_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
         let buffered = self
             .monitor
             .snapshot
@@ -853,7 +1453,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "RUNNING SESSION"))
+            .child(section_title(theme, "Running session"))
             .child(
                 theme
                     .surface()
@@ -866,7 +1466,7 @@ impl Workspace {
                     .child(setting_row(
                         theme,
                         "History buffer",
-                        "Up to 2,048 previous messages share an 8 MiB payload budget.",
+                        "Up to 100,000 previous messages share an 8 MiB payload budget.",
                         "8 MiB",
                     ))
                     .child(setting_row(
@@ -876,18 +1476,157 @@ impl Workspace {
                         untracked.to_string(),
                     )),
             )
-            .child(section_title(theme, "STORAGE"))
+            .child(section_title(theme, "Storage"))
             .child(
-                theme
-                    .surface()
-                    .child(div().p_4().text_color(theme.secondary).child(
-                        self.store.as_ref().map_or_else(
-                            || "Settings are available for this session.".into(),
-                            |store| store.path().display().to_string(),
-                        ),
-                    )),
+                theme.surface().child(match &self.store {
+                    Some(store) => {
+                        let path = store.path().to_path_buf();
+                        setting_row(
+                            theme,
+                            "Settings file",
+                            path.display().to_string(),
+                            div()
+                                .flex()
+                                .gap_1()
+                                .child(
+                                    Button::new("copy-settings-path")
+                                        .small()
+                                        .outline()
+                                        .label("Copy path")
+                                        .on_click(cx.listener(|view, _, _, cx| {
+                                            if let Some(store) = &view.store {
+                                                cx.write_to_clipboard(
+                                                    gpui::ClipboardItem::new_string(
+                                                        store.path().display().to_string(),
+                                                    ),
+                                                );
+                                            }
+                                        })),
+                                )
+                                .when(path.is_file(), |actions| {
+                                    actions.child(
+                                        Button::new("reveal-settings")
+                                            .small()
+                                            .outline()
+                                            .icon(IconName::FolderOpen)
+                                            .tooltip("Show settings file")
+                                            .on_click(move |_, _, cx| cx.reveal_path(&path)),
+                                    )
+                                }),
+                        )
+                    }
+                    None => div()
+                        .p_4()
+                        .text_color(theme.secondary)
+                        .child("Settings are available for this session.")
+                        .into_any_element(),
+                }),
             )
+            .when(cfg!(target_os = "macos"), |pane| {
+                pane.child(section_title(theme, "Flutter migration"))
+                    .child(
+                        theme.surface().p_4().flex().flex_col().gap_3()
+                            .child(
+                                div().text_color(theme.secondary).child(
+                                    "Import broker profiles, charts, global shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place.",
+                                ),
+                            )
+                            .child(
+                                Button::new("import-flutter-settings")
+                                    .outline()
+                                    .icon(IconName::FolderOpen)
+                                    .label("Import from Flutter")
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        if let Err(error) = view.import_flutter_settings(cx) {
+                                            view.report(format!("Flutter import failed. {error:#}"), true, cx);
+                                        }
+                                    })),
+                            ),
+                    )
+            })
             .into_any_element()
+    }
+
+    fn import_flutter_settings(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let Some(imported) = crate::flutter_migration::load_from_flutter()? else {
+            self.report(
+                "No Flutter settings were found on this Mac.".into(),
+                false,
+                cx,
+            );
+            return Ok(());
+        };
+        let mut merged = self.preferences.clone();
+        let mut added = 0;
+        for mut broker in imported.brokers {
+            let imported_alias = format!("{} (flutter", broker.name.to_lowercase());
+            if merged.brokers.iter().any(|existing| {
+                (existing.name.eq_ignore_ascii_case(&broker.name)
+                    || existing.name.to_lowercase().starts_with(&imported_alias))
+                    && existing.host.eq_ignore_ascii_case(&broker.host)
+                    && existing.port == broker.port
+            }) {
+                continue;
+            }
+            let original_name = broker.name.clone();
+            if merged
+                .brokers
+                .iter()
+                .any(|existing| existing.name.eq_ignore_ascii_case(&broker.name))
+            {
+                broker.name = format!("{} (Flutter)", broker.name);
+                let mut suffix = 2;
+                while merged
+                    .brokers
+                    .iter()
+                    .any(|existing| existing.name.eq_ignore_ascii_case(&broker.name))
+                {
+                    broker.name = format!("{original_name} (Flutter {suffix})");
+                    suffix += 1;
+                }
+            }
+            if let Some(charts) = imported.charts.get(&original_name) {
+                merged.charts.insert(broker.name.clone(), charts.clone());
+            }
+            merged.brokers.push(broker);
+            added += 1;
+        }
+        let mut shortcuts = 0;
+        for shortcut in imported.shortcuts {
+            if !merged.shortcuts.contains(&shortcut) {
+                merged.shortcuts.push(shortcut);
+                shortcuts += 1;
+            }
+        }
+        let mut variables = 0;
+        for (name, value) in imported.variables {
+            if let std::collections::btree_map::Entry::Vacant(entry) = merged.variables.entry(name)
+            {
+                entry.insert(value);
+                variables += 1;
+            }
+        }
+        if added + shortcuts + variables > 0 {
+            if let Some(store) = &self.store {
+                store.write(&merged)?;
+            } else {
+                anyhow::bail!("Settings storage is unavailable.");
+            }
+            self.preferences = merged;
+            for _ in 0..added {
+                self.inactive_monitors
+                    .push(Some(crate::monitor::Monitor::new(
+                        self.preferences.default_scope,
+                        self.preferences.default_match,
+                    )));
+            }
+        }
+        self.report(
+            format!("Flutter import complete: {added} brokers, {shortcuts} shortcuts, {variables} variables added."),
+            false,
+            cx,
+        );
+        Ok(())
     }
 
     fn about_view(&self, theme: Palette) -> AnyElement {
@@ -1048,7 +1787,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "CHARTS"))
+            .child(section_title(theme, "Charts"))
             .when(!charts.is_empty(), |pane| {
                 pane.child(theme.surface().children(charts.iter().enumerate().map(
                     |(index, chart)| {
@@ -1088,74 +1827,17 @@ impl Workspace {
             .into_any_element()
     }
 
-    pub fn editor_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let Some(editor) = &self.editor else {
-            return div().into_any_element();
-        };
-        let (heading, fields) = match editor {
-            Editor::Broker(editor) => (
-                if editor.index.is_some() {
-                    "Edit Broker"
+    pub(crate) fn editor_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (heading, description, icon, fields) = match &self.editor {
+            Some(Editor::Broker(editor)) => return self.broker_editor_view(editor, theme, cx),
+            Some(Editor::Variable(editor)) => (
+                if editor.previous.is_some() {
+                    "Edit variable"
                 } else {
-                    "Add Broker"
+                    "Add variable"
                 },
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(field(theme, "Name", &editor.name))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .child(field(theme, "Host", &editor.host))
-                            .child(div().w(px(100.0)).child(field(theme, "Port", &editor.port))),
-                    )
-                    .child(setting_row(
-                        theme,
-                        "Protocol",
-                        "Choose the MQTT protocol version.",
-                        div().flex().gap_2().children(
-                            [(true, "MQTT 5"), (false, "MQTT 3.1.1")]
-                                .into_iter()
-                                .enumerate()
-                                .map(|(index, (value, label))| {
-                                    Button::new(("edit-protocol", index))
-                                        .small()
-                                        .outline()
-                                        .label(label)
-                                        .selected(editor.mqtt5 == value)
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            if let Some(Editor::Broker(editor)) = &mut view.editor {
-                                                editor.mqtt5 = value;
-                                            }
-                                            cx.notify();
-                                        }))
-                                }),
-                        ),
-                    ))
-                    .child(field(theme, "Topic filter", &editor.filter))
-                    .child(setting_row(
-                        theme,
-                        "Subscription QoS",
-                        "Quality of service requested by the monitor.",
-                        div().flex().gap_1().children((0_u8..=2).map(|qos| {
-                            Button::new(("edit-subscription-qos", usize::from(qos)))
-                                .small()
-                                .outline()
-                                .label(qos.to_string())
-                                .selected(editor.qos == qos)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    if let Some(Editor::Broker(editor)) = &mut view.editor {
-                                        editor.qos = qos;
-                                    }
-                                    cx.notify();
-                                }))
-                        })),
-                    )),
-            ),
-            Editor::Variable(editor) => (
-                "Variable",
+                "Set a value to reuse in publish topics and payloads.",
+                IconName::CaseSensitive,
                 div()
                     .flex()
                     .flex_col()
@@ -1163,81 +1845,81 @@ impl Workspace {
                     .child(field(theme, "Name", &editor.key))
                     .child(field(theme, "Value", &editor.value)),
             ),
-            Editor::Chart(editor) => (
+            Some(Editor::Chart(editor)) => (
                 if editor.index.is_some() {
-                    "Edit Chart"
+                    "Edit chart"
                 } else {
-                    "Add Chart"
+                    "Add chart"
                 },
+                "Choose the MQTT topic and numeric value to plot.",
+                IconName::ChartPie,
                 self.chart_fields(editor, theme, cx),
             ),
+            None => return div().into_any_element(),
         };
-        theme
-            .surface()
-            .p_4()
+        div()
             .flex()
             .flex_col()
             .gap_4()
+            .child(self.settings_heading(icon, heading, description, theme))
+            .child(theme.surface().p_4().child(fields))
+            .into_any_element()
+    }
+
+    pub(crate) fn editor_footer(
+        &self,
+        theme: Palette,
+        padding: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        div()
+            .flex_shrink_0()
+            .bg(theme.pane)
+            .border_t_1()
+            .border_color(theme.border)
             .child(
                 div()
-                    .text_size(px(17.0))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(heading),
-            )
-            .child(fields)
-            .child(
-                div()
+                    .max_w(px(848.0))
+                    .mx_auto()
+                    .px(px(padding))
+                    .py_2p5()
                     .flex()
                     .justify_end()
                     .gap_2()
                     .child(
                         Button::new("editor-cancel")
-                            .ghost()
+                            .outline()
                             .label("Cancel")
                             .on_click(cx.listener(|view, _, _, cx| {
-                                view.editor = None;
-                                view.chart_form_subscriptions.clear();
-                                view.notice = None;
-                                cx.notify();
+                                view.cancel_settings_editor(cx);
                             })),
                     )
-                    .child(Button::new("editor-save").primary().label("Save").on_click(
-                        cx.listener(|view, _, _, cx| {
-                            if let Err(error) = view.commit_editor(cx) {
-                                view.report(error.to_string(), true, cx);
-                            }
-                        }),
-                    )),
+                    .child(
+                        Button::new("editor-save")
+                            .primary()
+                            .label(self.save_editor_label())
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Err(error) = view.commit_editor(cx) {
+                                    view.report(error.to_string(), true, cx);
+                                }
+                            })),
+                    ),
             )
-            .into_any_element()
     }
 
-    pub fn edit_broker(
-        &mut self,
-        editing: Option<usize>,
-        copying: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut broker = editing
-            .or(copying)
-            .and_then(|index| self.preferences.brokers.get(index))
-            .cloned()
-            .unwrap_or_default();
-        if copying.is_some() {
-            broker.name.push_str(" copy");
-        } else if editing.is_none() {
-            broker.name.clear();
+    pub fn cancel_settings_editor(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.editor.is_none() {
+            return false;
         }
-        self.editor = Some(Editor::Broker(BrokerEditor {
-            index: editing,
-            name: Self::new_input(window, cx, broker.name),
-            host: Self::new_input(window, cx, broker.host),
-            port: Self::new_input(window, cx, broker.port.to_string()),
-            filter: Self::new_input(window, cx, broker.filter),
-            mqtt5: broker.mqtt5,
-            qos: broker.qos,
-        }));
+        if !self.cancel_sub_editor(cx) {
+            self.close_settings_editor(cx);
+        }
+        true
+    }
+
+    fn close_settings_editor(&mut self, cx: &mut Context<Self>) {
+        self.editor = None;
+        self.chart_form_subscriptions.clear();
         self.notice = None;
         cx.notify();
     }
@@ -1414,34 +2096,7 @@ impl Workspace {
 
     fn commit_editor(&mut self, cx: &mut Context<Self>) -> Result<()> {
         match self.editor.as_ref() {
-            Some(Editor::Broker(editor)) => {
-                let broker = Broker {
-                    name: input_value(&editor.name, cx).trim().to_owned(),
-                    host: input_value(&editor.host, cx).trim().to_owned(),
-                    port: input_value(&editor.port, cx)
-                        .trim()
-                        .parse()
-                        .context("Enter a port between 1 and 65535.")?,
-                    filter: input_value(&editor.filter, cx),
-                    mqtt5: editor.mqtt5,
-                    qos: editor.qos,
-                };
-                self.preferences.validate_broker(&broker, editor.index)?;
-                if let Some(index) = editor.index {
-                    let old =
-                        std::mem::replace(&mut self.preferences.brokers[index], broker.clone());
-                    if old.name != broker.name
-                        && let Some(charts) = self.preferences.charts.remove(&old.name)
-                    {
-                        self.preferences.charts.insert(broker.name, charts);
-                    }
-                    if index == self.preferences.active && self.monitor.active() {
-                        self.connect(cx);
-                    }
-                } else {
-                    self.preferences.brokers.push(broker);
-                }
-            }
+            Some(Editor::Broker(_)) => return self.commit_broker_editor(cx),
             Some(Editor::Variable(editor)) => {
                 let key = input_value(&editor.key, cx).trim().to_owned();
                 ensure!(
@@ -1508,16 +2163,66 @@ fn input_value(state: &Entity<InputState>, cx: &App) -> String {
     state.read(cx).value().to_string()
 }
 
-fn appearance_row(theme: Palette, title: &'static str) -> gpui::Div {
+fn theme_thumbnail(preview: Palette) -> gpui::Div {
+    let line = |width, color| div().w(px(width)).h(px(3.0)).rounded_full().bg(color);
     div()
         .w_full()
-        .p_3()
+        .h(px(61.0))
         .flex()
         .flex_col()
-        .gap_2()
-        .border_b_1()
-        .border_color(theme.border)
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+        .overflow_hidden()
+        .rounded(px(5.0))
+        .border_1()
+        .border_color(preview.border)
+        .bg(preview.background)
+        .child(
+            div()
+                .h(px(15.0))
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .gap(px(3.0))
+                .px_1p5()
+                .bg(preview.title_bar)
+                .children((0..3).map(|_| div().size(px(3.0)).rounded_full().bg(preview.muted))),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .child(
+                    div()
+                        .w(gpui::relative(0.37))
+                        .min_w(px(26.0))
+                        .p_1p5()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .bg(preview.pane)
+                        .border_r_1()
+                        .border_color(preview.border)
+                        .child(line(19.0, preview.secondary))
+                        .child(line(14.0, preview.accent))
+                        .child(line(17.0, preview.muted)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .m_1p5()
+                        .flex_1()
+                        .p_1p5()
+                        .rounded(px(3.0))
+                        .border_1()
+                        .border_color(preview.border)
+                        .bg(preview.surface)
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(line(23.0, preview.accent))
+                        .child(line(30.0, preview.muted))
+                        .child(line(17.0, preview.muted)),
+                ),
+        )
 }
 
 fn appearance_choice(
@@ -1533,6 +2238,11 @@ fn appearance_choice(
         theme.input
     };
     Button::new(id)
+        .text_color(if active {
+            theme.on_accent
+        } else {
+            theme.primary
+        })
         .flex_1()
         .min_w_0()
         .rounded(px(9.0))
@@ -1559,11 +2269,13 @@ fn field(theme: Palette, label: &'static str, state: &Entity<InputState>) -> gpu
         .flex()
         .flex_col()
         .flex_1()
-        .gap_1()
+        .min_w_0()
+        .gap_1p5()
         .child(
             div()
                 .text_color(theme.secondary)
                 .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
                 .child(label),
         )
         .child(Input::new(state))
@@ -1572,25 +2284,26 @@ fn field(theme: Palette, label: &'static str, state: &Entity<InputState>) -> gpu
 fn section_title(theme: Palette, text: &'static str) -> gpui::Div {
     div()
         .px_1()
-        .text_size(px(11.0))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.secondary)
+        .text_size(px(13.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.primary)
         .child(text)
 }
 
 fn setting_row(
     theme: Palette,
     label: &'static str,
-    subtitle: &'static str,
+    subtitle: impl Into<SharedString>,
     control: impl IntoElement,
 ) -> AnyElement {
     div()
-        .p_3()
+        .px_4()
+        .py_3()
         .border_b_1()
-        .border_color(theme.border)
+        .border_color(Hsla::from(theme.border).opacity(0.65))
         .flex()
         .items_center()
-        .gap_4()
+        .gap_3()
         .child(
             div()
                 .flex()
@@ -1603,10 +2316,10 @@ fn setting_row(
                     div()
                         .text_size(px(12.0))
                         .text_color(theme.secondary)
-                        .child(subtitle),
+                        .child(subtitle.into()),
                 ),
         )
-        .child(control)
+        .child(div().flex_shrink_0().child(control))
         .into_any_element()
 }
 
@@ -1647,7 +2360,10 @@ mod tests {
     #[test]
     fn settings_search_finds_controls_by_words_from_their_panel() {
         assert!(SettingsSection::Interface.matches("animation speed"));
-        assert!(SettingsSection::Interface.matches("topic preview"));
+        assert!(SettingsSection::Topics.matches("topic preview"));
+        assert!(SettingsSection::Interface.matches("forest theme"));
+        assert!(SettingsSection::Inspector.matches("json line numbers"));
+        assert!(SettingsSection::Shortcuts.matches("publish qos"));
         assert!(SettingsSection::Brokers.matches("mqtt port"));
         assert!(!SettingsSection::Interface.matches("mqtt port"));
     }

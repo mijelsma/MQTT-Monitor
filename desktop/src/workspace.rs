@@ -14,9 +14,12 @@ use mqtt_monitor::ConnectionState;
 use tokio::sync::Notify;
 
 use crate::charts::Dashboard;
+use crate::inspector::InspectorCopy;
 use crate::monitor::Monitor;
 use crate::panel_motion::{Panel, PanelMotion, PanelResize, duration};
-use crate::preferences::{ChartSource, PreferenceStore, Preferences, PublishDraft, qos};
+use crate::preferences::{
+    Appearance, ChartSource, PreferenceStore, Preferences, PublishDraft, qos,
+};
 use crate::settings::{Editor, SettingsSection};
 use crate::theme::Palette;
 
@@ -30,8 +33,9 @@ pub enum Page {
 pub struct Workspace {
     pub page: Page,
     settings_origin: Page,
-    pub settings_search_open: bool,
     pub monitor: Monitor,
+    pub(crate) inactive_monitors: Vec<Option<Monitor>>,
+    connection_states: Vec<ConnectionState>,
     pub panels: PanelMotion,
     pub preferences: Preferences,
     pub store: Option<PreferenceStore>,
@@ -40,7 +44,6 @@ pub struct Workspace {
     pub tree_focus: FocusHandle,
     pub tree_scroll: UniformListScrollHandle,
     pub tree_cursor: Option<u32>,
-    tree_activity: bool,
     pub topic_input: Entity<InputState>,
     pub payload_input: Entity<InputState>,
     pub animation_speed: Entity<SliderState>,
@@ -49,6 +52,7 @@ pub struct Workspace {
     pub publish_retained: bool,
     pub payload_bytes: bool,
     pub payload_open: bool,
+    pub(crate) inspector_copy: InspectorCopy,
     pub publish_json: bool,
     pub section: SettingsSection,
     pub editor: Option<Editor>,
@@ -70,14 +74,21 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (store, preferences, notice) = match PreferenceStore::open() {
-            Ok(store) => match store.read() {
-                Ok(preferences) => (Some(store), preferences, None),
-                Err(error) => (
-                    None,
-                    Preferences::default(),
-                    Some((error.to_string(), true)),
-                ),
-            },
+            Ok(store) => {
+                let first_launch = !store.path().exists();
+                match store.read() {
+                    Ok(preferences) => {
+                        let notice = (first_launch && store.path().exists())
+                            .then(|| ("Imported compatible settings from Flutter.".into(), false));
+                        (Some(store), preferences, notice)
+                    }
+                    Err(error) => (
+                        None,
+                        Preferences::default(),
+                        Some((error.to_string(), true)),
+                    ),
+                }
+            }
             Err(error) => (
                 None,
                 Preferences::default(),
@@ -117,7 +128,16 @@ impl Workspace {
                 .step(1.0)
                 .default_value(f32::from(preferences.rate_samples))
         });
+        let entity = cx.weak_entity();
         let subscriptions = vec![
+            window.observe_window_appearance(move |window, cx| {
+                let _ = entity.update(cx, |view, cx| {
+                    if view.preferences.appearance == Appearance::System {
+                        view.update_theme(window, cx);
+                        cx.notify();
+                    }
+                });
+            }),
             cx.subscribe(&settings_search, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -152,12 +172,27 @@ impl Workspace {
         ];
         let focus = cx.focus_handle();
         focus.focus(window);
+        let mut inactive_monitors: Vec<_> = (0..preferences.brokers.len())
+            .map(|_| {
+                Some(Monitor::new(
+                    preferences.default_scope,
+                    preferences.default_match,
+                ))
+            })
+            .collect();
+        inactive_monitors[preferences.active] = None;
         let mut view = Self {
             page: Page::Monitor,
             settings_origin: Page::Monitor,
-            settings_search_open: false,
             monitor: Monitor::new(preferences.default_scope, preferences.default_match),
-            panels: PanelMotion::new(preferences.default_panels),
+            inactive_monitors,
+            connection_states: vec![ConnectionState::Disconnected; preferences.brokers.len()],
+            panels: PanelMotion::new(
+                preferences
+                    .last_panels
+                    .unwrap_or(preferences.default_panels),
+            ),
+            payload_bytes: preferences.default_payload_bytes,
             publish_qos: preferences.default_publish_qos,
             preferences,
             store,
@@ -166,16 +201,15 @@ impl Workspace {
             tree_focus: cx.focus_handle().tab_stop(true),
             tree_scroll: UniformListScrollHandle::new(),
             tree_cursor: None,
-            tree_activity: false,
             topic_input: topic,
             payload_input: payload,
             animation_speed: slider,
             rate_samples,
             publish_retained: false,
-            payload_bytes: false,
             payload_open: true,
+            inspector_copy: InspectorCopy::default(),
             publish_json: false,
-            section: SettingsSection::Brokers,
+            section: SettingsSection::Interface,
             editor: None,
             chart_form_subscriptions: Vec::new(),
             notice,
@@ -192,8 +226,57 @@ impl Workspace {
             _subscriptions: subscriptions,
         };
         view.update_theme(window, cx);
-        if std::env::var("MQTT_MONITOR_AUTO_CONNECT").as_deref() == Ok("1") {
-            view.connect(cx);
+        let auto_connect = std::env::var("MQTT_MONITOR_AUTO_CONNECT").as_deref() == Ok("1");
+        let startup_targets = if auto_connect {
+            vec![view.preferences.active]
+        } else {
+            match view.preferences.startup_connection {
+                crate::preferences::StartupConnection::Connect => vec![view.preferences.active],
+                crate::preferences::StartupConnection::Last => {
+                    view.preferences.connected_brokers.clone()
+                }
+                crate::preferences::StartupConnection::Disconnected => Vec::new(),
+            }
+        };
+        if (auto_connect
+            || view.preferences.startup_connection != crate::preferences::StartupConnection::Last)
+            && !view.preferences.connected_brokers.is_empty()
+        {
+            view.preferences.connected_brokers.clear();
+            view.save(cx);
+        }
+        // Keychain can wait for an access prompt. Resolve startup passwords off the
+        // UI thread, after the first window has had a chance to appear.
+        let startup_profiles: Vec<_> = startup_targets
+            .into_iter()
+            .filter_map(|index| {
+                view.preferences
+                    .brokers
+                    .get(index)
+                    .cloned()
+                    .map(|broker| (index, broker))
+            })
+            .collect();
+        if !startup_profiles.is_empty() {
+            let executor = cx.background_executor().clone();
+            cx.spawn(async move |entity, cx| {
+                executor.timer(Duration::from_millis(100)).await;
+                for (index, broker) in startup_profiles {
+                    let password_ref = broker.password_ref.clone();
+                    let password = executor
+                        .spawn(async move {
+                            password_ref
+                                .as_deref()
+                                .map(crate::credentials::read)
+                                .transpose()
+                        })
+                        .await;
+                    let _ = entity.update(cx, |view, cx| {
+                        view.connect_broker_ready(index, broker, password, cx);
+                    });
+                }
+            })
+            .detach();
         }
         view.start_updates(cx);
         view
@@ -210,7 +293,17 @@ impl Workspace {
                     _ = executor.timer(Duration::from_millis(100)) => {}
                     _ = refresh.notified() => {}
                 }
-                let Ok((monitor, dashboard)) = entity.update(cx, |view, _| {
+                let Ok((monitor, dashboard)) = entity.update(cx, |view, cx| {
+                    let states: Vec<_> = (0..view.preferences.brokers.len())
+                        .map(|index| {
+                            view.broker_monitor(index)
+                                .map_or(ConnectionState::Disconnected, Monitor::connection)
+                        })
+                        .collect();
+                    if states != view.connection_states {
+                        view.connection_states = states;
+                        cx.notify();
+                    }
                     let should_fetch_history =
                         view.page == Page::Monitor && view.panels.is_open(Panel::History);
                     (
@@ -249,16 +342,9 @@ impl Workspace {
                         if let Some(result) = results.1 {
                             changed |= view.dashboard.apply(result, view.monitor.session.as_ref());
                         }
-                        let activity = view.page == Page::Monitor
-                            && view.preferences.topic_activity
-                            && view.preferences.animations
-                            && view
-                                .monitor
-                                .activity_visible(crate::topic_tree::activity_clock());
-                        if changed || activity || view.tree_activity {
+                        if changed {
                             cx.notify();
                         }
-                        view.tree_activity = activity;
                     })
                     .is_err()
                 {
@@ -274,31 +360,115 @@ impl Workspace {
     }
 
     pub fn connect(&mut self, cx: &mut Context<Self>) {
-        match self.monitor.connect(self.preferences.broker().profile()) {
+        self.connect_broker(self.preferences.active, cx);
+    }
+
+    pub(crate) fn broker_monitor(&self, index: usize) -> Option<&Monitor> {
+        if index == self.preferences.active {
+            Some(&self.monitor)
+        } else {
+            self.inactive_monitors.get(index)?.as_ref()
+        }
+    }
+
+    fn broker_monitor_mut(&mut self, index: usize) -> Option<&mut Monitor> {
+        if index == self.preferences.active {
+            Some(&mut self.monitor)
+        } else {
+            self.inactive_monitors.get_mut(index)?.as_mut()
+        }
+    }
+
+    pub(crate) fn connected_broker_count(&self) -> usize {
+        (0..self.preferences.brokers.len())
+            .filter(|&index| self.broker_monitor(index).is_some_and(Monitor::active))
+            .count()
+    }
+
+    pub(crate) fn connect_broker(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(broker) = self.preferences.brokers.get(index).cloned() else {
+            return;
+        };
+        let password = broker
+            .password_ref
+            .as_deref()
+            .map(crate::credentials::read)
+            .transpose();
+        self.connect_broker_ready(index, broker, password, cx);
+    }
+
+    fn connect_broker_ready(
+        &mut self,
+        index: usize,
+        broker: crate::preferences::Broker,
+        password: anyhow::Result<Option<String>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.preferences.brokers.get(index).is_none_or(|current| {
+            current.password_ref != broker.password_ref
+                || current.connection(None) != broker.connection(None)
+        }) {
+            return;
+        }
+        let result = password.and_then(|password| {
+            self.broker_monitor_mut(index)
+                .expect("broker monitor exists")
+                .connect(broker.connection(password))
+        });
+        match result {
             Ok(()) => {
-                self.dashboard.reset();
-                self.tree_cursor = None;
-                self.reset_topic_scroll();
+                if index == self.preferences.active {
+                    self.inspector_copy.begin();
+                    self.dashboard.reset();
+                    self.tree_cursor = None;
+                    self.reset_topic_scroll();
+                }
                 self.notice = None;
+                if !self.preferences.connected_brokers.contains(&index) {
+                    self.preferences.connected_brokers.push(index);
+                    self.preferences.connected_brokers.sort_unstable();
+                    self.save(cx);
+                }
                 cx.notify();
             }
             Err(error) => self.report(error.to_string(), true, cx),
         }
     }
 
+    pub(crate) fn disconnect_broker(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(monitor) = self.broker_monitor_mut(index) else {
+            return;
+        };
+        monitor.disconnect();
+        self.preferences
+            .connected_brokers
+            .retain(|connected| *connected != index);
+        self.save(cx);
+        self.refresh_monitor();
+    }
+
     pub fn choose_broker(&mut self, index: usize, cx: &mut Context<Self>) {
         if index == self.preferences.active || index >= self.preferences.brokers.len() {
             return;
         }
-        let reconnect = self.monitor.active();
-        self.monitor.reset_session();
+        self.inspector_copy.begin();
+        let old_index = self.preferences.active;
+        let next = self.inactive_monitors[index]
+            .take()
+            .expect("inactive broker monitor exists");
+        let previous = std::mem::replace(&mut self.monitor, next);
+        self.inactive_monitors[old_index] = Some(previous);
+        let query = self.search.read(cx).value().to_string();
+        if self.monitor.query != query {
+            self.monitor.query = query;
+            self.monitor.restart_outline();
+        }
         self.tree_cursor = None;
         self.dashboard.reset();
         self.preferences.active = index;
+        self.reset_topic_scroll();
+        self.refresh_monitor();
         self.save(cx);
-        if reconnect {
-            self.connect(cx);
-        }
     }
 
     pub fn save(&mut self, cx: &mut Context<Self>) {
@@ -320,8 +490,26 @@ impl Workspace {
         if cx.theme().mode != mode {
             Theme::change(mode, Some(window), cx);
         }
-        let palette = Palette::new(dark, self.preferences.accent_color);
+        let palette = Palette::new(
+            dark,
+            self.preferences.accent_color,
+            self.preferences.theme_preset,
+        );
         let colors = &mut Theme::global_mut(cx).colors;
+        colors.background = palette.background.into();
+        colors.foreground = palette.primary.into();
+        colors.popover = palette.surface.into();
+        colors.popover_foreground = palette.primary.into();
+        colors.border = palette.border.into();
+        colors.input = palette.border.into();
+        colors.muted_foreground = palette.muted.into();
+        colors.muted = palette.pane.into();
+        colors.secondary = palette.control.into();
+        colors.secondary_foreground = palette.primary.into();
+        colors.secondary_hover = palette.selected.into();
+        colors.secondary_active = palette.selected.into();
+        colors.accent = palette.control.into();
+        colors.accent_foreground = palette.primary.into();
         colors.primary = palette.accent_fill.into();
         colors.primary_foreground = palette.on_accent.into();
         colors.primary_hover = palette.accent.into();
@@ -366,6 +554,8 @@ impl Workspace {
         if self.page != page {
             if page == Page::Settings {
                 self.settings_origin = self.page;
+                self.settings_search
+                    .update(cx, |input, cx| input.set_value("", window, cx));
             }
             self.page = page;
             self.notice = None;
@@ -378,6 +568,10 @@ impl Workspace {
             self.focus.focus(window);
             cx.notify();
         }
+    }
+
+    pub fn settings_origin(&self) -> Page {
+        self.settings_origin
     }
 
     pub fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -394,6 +588,7 @@ impl Workspace {
     }
 
     pub fn show_panel(&mut self, panel: Panel, open: bool, cx: &mut Context<Self>) {
+        let changed = self.panels.is_open(panel) != open;
         self.panels.set(
             panel,
             open,
@@ -403,6 +598,10 @@ impl Workspace {
             ),
             Instant::now(),
         );
+        if changed && let Some(last) = &mut self.preferences.last_panels {
+            last[panel.index()] = open;
+            self.save(cx);
+        }
         if open && matches!(panel, Panel::Detail | Panel::History) {
             self.refresh_monitor();
         }
@@ -581,8 +780,6 @@ impl Workspace {
 
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.page == Page::Settings {
-            self.settings_search_open = true;
-            cx.notify();
             self.settings_search
                 .update(cx, |input, cx| input.focus(window, cx));
             return;

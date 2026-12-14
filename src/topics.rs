@@ -4,7 +4,7 @@ mod payload_order;
 pub use browser::{LiveTopicRow, TopicBrowser, TopicOutlineRow, TopicWindow};
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -15,7 +15,7 @@ use bytes::Bytes;
 use payload_order::PayloadOrder;
 
 use crate::topic_query::TopicQuery;
-use crate::{BrowserOptions, ConnectionState, QoS};
+use crate::{BrowserOptions, ConnectionState, QoS, Subscription};
 
 const MAX_TREE_NODES: usize = 100_000;
 const MAX_TOPIC_NAME_BYTES: usize = 16 * 1024 * 1024;
@@ -24,7 +24,9 @@ const ROW_PREVIEW_BYTES: usize = 96;
 const DETAIL_PREVIEW_BYTES: usize = 8 * 1024;
 const MAX_OUTLINE_ROWS: u32 = 1_000;
 const HISTORY_BYTES: usize = 8 * 1024 * 1024;
-const HISTORY_ENTRIES: usize = 2_048;
+// Keep sparse topics' history when a busy broker produces thousands of
+// unrelated messages. The payload budget remains a separate hard bound.
+const HISTORY_ENTRIES: usize = 100_000;
 const VISIBLE_HISTORY_ENTRIES: usize = 100;
 const CHART_SAMPLE_LIMIT: usize = 80;
 const CHART_PAYLOAD_LIMIT: usize = 64 * 1024;
@@ -71,12 +73,14 @@ pub struct TopicRow {
 pub struct MessageDetail {
     pub revision: u64,
     pub sequence: u64,
+    pub topic_sequence: u64,
     pub topic: String,
     pub received_at_ms: u64,
     pub payload_size: u64,
     pub qos: QoS,
     pub retained: bool,
     pub preview: Option<String>,
+    pub payload_available: bool,
     pub binary: bool,
     pub truncated: bool,
 }
@@ -84,6 +88,7 @@ pub struct MessageDetail {
 #[cfg_attr(feature = "apple", derive(uniffi::Record))]
 pub struct HistoryEntry {
     pub sequence: u64,
+    pub topic_sequence: u64,
     pub received_at_ms: u64,
     pub payload_size: u64,
     pub qos: QoS,
@@ -98,12 +103,14 @@ pub struct TopicHistory {
 
 pub struct HistoryPreview {
     pub revision: u64,
+    pub visible_limit: usize,
     pub entries: Vec<HistoryPreviewEntry>,
 }
 
 pub struct HistoryPreviewEntry {
     pub message: HistoryEntry,
     pub preview: Option<String>,
+    pub payload_available: bool,
 }
 
 pub struct TopicMessageStats {
@@ -122,11 +129,13 @@ pub struct ChartSample {
 struct Message {
     revision: u64,
     sequence: u64,
+    topic_sequence: u64,
     received_at_ms: u64,
     payload_size: usize,
     qos: QoS,
     retained: bool,
     payload: Option<Bytes>,
+    preview: Option<String>,
 }
 
 pub(crate) struct SelectedMessage {
@@ -143,6 +152,7 @@ struct Node {
     message: Option<Message>,
     messages: u64,
     own_messages: u64,
+    history_limit: usize,
     activity_ms: u64,
     topics: u32,
 }
@@ -157,8 +167,12 @@ pub(crate) struct TopicStore {
     name_bytes: usize,
     payload_bytes: usize,
     payload_budget: usize,
-    history: VecDeque<(NodeId, Message)>,
+    subscriptions: Vec<Subscription>,
+    history: BTreeMap<u64, (NodeId, Message)>,
+    topic_history: HashMap<NodeId, VecDeque<u64>>,
+    history_payloads: BTreeSet<u64>,
     history_bytes: usize,
+    history_byte_budget: usize,
     sequence: u64,
     topology: u64,
     pub(crate) received: u64,
@@ -175,8 +189,12 @@ impl Default for TopicStore {
             name_bytes: 0,
             payload_bytes: 0,
             payload_budget: PAYLOAD_BUDGET,
-            history: VecDeque::new(),
+            subscriptions: Vec::new(),
+            history: BTreeMap::new(),
+            topic_history: HashMap::new(),
+            history_payloads: BTreeSet::new(),
             history_bytes: 0,
+            history_byte_budget: HISTORY_BYTES,
             sequence: 0,
             topology: 0,
             received: 0,
@@ -186,6 +204,25 @@ impl Default for TopicStore {
 }
 
 impl TopicStore {
+    pub(crate) fn with_subscriptions(subscriptions: Vec<Subscription>) -> Self {
+        Self {
+            subscriptions,
+            ..Self::default()
+        }
+    }
+
+    fn history_limit(&self, topic: &str) -> usize {
+        if self.subscriptions.is_empty() {
+            return HISTORY_ENTRIES + 1;
+        }
+        self.subscriptions
+            .iter()
+            .filter(|subscription| subscription.matches(topic))
+            .map(|subscription| subscription.history_limit.unwrap_or(HISTORY_ENTRIES + 1))
+            .max()
+            .unwrap_or_default()
+    }
+
     pub(crate) fn ingest(&mut self, topic: &str, payload: Bytes, qos: QoS, retained: bool) {
         self.received += 1;
         self.sequence += 1;
@@ -194,12 +231,18 @@ impl TopicStore {
             return;
         };
         let row_id = id;
+        if self.nodes[id as usize].own_messages == 0 {
+            self.nodes[id as usize].history_limit = self.history_limit(topic);
+        }
         if let Some(old) = self.nodes[id as usize].message.take() {
             if let Some(bytes) = &old.payload {
                 self.payload_order.remove(id);
                 self.payload_bytes -= bytes.len();
             }
-            self.archive(id, old);
+            let limit = self.nodes[id as usize].history_limit.saturating_sub(1);
+            if limit != 0 {
+                self.archive(id, old, limit);
+            }
         }
 
         let payload_size = payload.len();
@@ -213,11 +256,9 @@ impl TopicStore {
                     .message
                     .as_mut()
                     .expect("buffered message exists");
-                self.payload_bytes -= message
-                    .payload
-                    .take()
-                    .expect("buffered message has bytes")
-                    .len();
+                let bytes = message.payload.take().expect("buffered message has bytes");
+                message.preview = Some(row_preview(&bytes));
+                self.payload_bytes -= bytes.len();
                 message.revision = self.sequence;
             }
             self.payload_bytes += payload_size;
@@ -235,11 +276,13 @@ impl TopicStore {
         row.message = Some(Message {
             revision: self.sequence,
             sequence: self.sequence,
+            topic_sequence: row.own_messages,
             received_at_ms,
             payload_size,
             qos,
             retained,
             payload,
+            preview: None,
         });
         while id != 0 {
             let node = &mut self.nodes[id as usize];
@@ -249,22 +292,71 @@ impl TopicStore {
         }
     }
 
-    fn archive(&mut self, id: NodeId, mut message: Message) {
-        if message.payload_size > HISTORY_BYTES {
+    fn archive(&mut self, id: NodeId, mut message: Message, limit: usize) {
+        if let Some(entries) = self.topic_history.get_mut(&id)
+            && entries.len() >= limit
+        {
+            let oldest = entries[0];
+            self.remove_history(oldest);
+        }
+        if message.preview.is_none() {
+            message.preview = message.payload.as_deref().map(row_preview);
+        }
+        if message.payload_size > self.history_byte_budget {
             message.payload = None;
         }
         let size = message.payload.as_ref().map_or(0, Bytes::len);
-        while self.history_bytes + size > HISTORY_BYTES || self.history.len() >= HISTORY_ENTRIES {
-            let (_, oldest) = self.history.pop_front().expect("history has an owner");
-            self.history_bytes -= oldest.payload.as_ref().map_or(0, Bytes::len);
+        while self.history_bytes + size > self.history_byte_budget {
+            let oldest = *self
+                .history_payloads
+                .first()
+                .expect("history payload budget has an owner");
+            self.history_payloads.remove(&oldest);
+            let archived = &mut self.history.get_mut(&oldest).expect("history exists").1;
+            let bytes = archived.payload.take().expect("history payload exists");
+            self.history_bytes -= bytes.len();
+        }
+        while self.history.len() >= HISTORY_ENTRIES {
+            let (&oldest, _) = self
+                .history
+                .first_key_value()
+                .expect("history has an owner");
+            self.remove_history(oldest);
         }
         self.history_bytes += size;
-        self.history.push_back((id, message));
+        let sequence = message.sequence;
+        if message.payload.is_some() {
+            self.history_payloads.insert(sequence);
+        }
+        self.topic_history
+            .entry(id)
+            .or_default()
+            .push_back(sequence);
+        self.history.insert(sequence, (id, message));
+    }
+
+    fn remove_history(&mut self, sequence: u64) {
+        let (id, message) = self
+            .history
+            .remove(&sequence)
+            .expect("archived message exists");
+        self.history_payloads.remove(&sequence);
+        self.history_bytes -= message.payload.as_ref().map_or(0, Bytes::len);
+        let entries = self
+            .topic_history
+            .get_mut(&id)
+            .expect("topic history exists");
+        let removed = entries.pop_front();
+        debug_assert_eq!(removed, Some(sequence));
+        if entries.is_empty() {
+            self.topic_history.remove(&id);
+        }
     }
 
     pub(crate) fn clear(&mut self) -> Self {
         let empty = Self {
             sequence: self.sequence,
+            subscriptions: std::mem::take(&mut self.subscriptions),
             ..Self::default()
         };
         std::mem::replace(self, empty)
@@ -493,11 +585,8 @@ impl TopicStore {
         if latest.sequence == sequence {
             return Some(latest);
         }
-        self.history
-            .iter()
-            .rev()
-            .find(|(node, message)| *node == id && message.sequence == sequence)
-            .map(|(_, message)| message)
+        self.archived_messages(id)
+            .find(|message| message.sequence == sequence)
     }
 
     pub(crate) fn detail_at(&self, id: u32, sequence: u64) -> Option<SelectedMessage> {
@@ -510,22 +599,38 @@ impl TopicStore {
     pub(crate) fn history(&self, id: u32, revision: u64) -> TopicHistory {
         let entries = self
             .recent_messages(id)
-            .take(VISIBLE_HISTORY_ENTRIES)
+            .take(
+                self.nodes
+                    .get(id as usize)
+                    .map_or(0, |node| node.history_limit.min(VISIBLE_HISTORY_ENTRIES)),
+            )
             .map(HistoryEntry::from)
             .collect();
         TopicHistory { revision, entries }
     }
 
     pub(crate) fn history_preview(&self, id: u32, revision: u64) -> HistoryPreview {
+        let visible_limit = self
+            .nodes
+            .get(id as usize)
+            .map_or(0, |node| node.history_limit.min(VISIBLE_HISTORY_ENTRIES));
         let entries = self
             .recent_messages(id)
-            .take(VISIBLE_HISTORY_ENTRIES)
+            .take(visible_limit)
             .map(|message| HistoryPreviewEntry {
                 message: HistoryEntry::from(message),
-                preview: message.payload.as_deref().map(row_preview),
+                preview: message
+                    .preview
+                    .clone()
+                    .or_else(|| message.payload.as_deref().map(row_preview)),
+                payload_available: message.payload.is_some(),
             })
             .collect();
-        HistoryPreview { revision, entries }
+        HistoryPreview {
+            revision,
+            visible_limit,
+            entries,
+        }
     }
 
     pub(crate) fn topic_message_stats(&self, id: u32, samples: usize) -> Option<TopicMessageStats> {
@@ -549,12 +654,16 @@ impl TopicStore {
             .nodes
             .get(id as usize)
             .and_then(|node| node.message.as_ref());
-        latest.into_iter().chain(
-            self.history
-                .iter()
-                .rev()
-                .filter_map(move |(node, message)| (*node == id).then_some(message)),
-        )
+        latest.into_iter().chain(self.archived_messages(id))
+    }
+
+    fn archived_messages(&self, id: u32) -> impl Iterator<Item = &Message> {
+        self.topic_history
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .rev()
+            .map(|archive| &self.history[archive].1)
     }
 
     pub(crate) fn chart_samples(&self, topic: &str, after: u64) -> Vec<MessageSample> {
@@ -584,6 +693,7 @@ impl From<&Message> for HistoryEntry {
     fn from(message: &Message) -> Self {
         Self {
             sequence: message.sequence,
+            topic_sequence: message.topic_sequence,
             received_at_ms: message.received_at_ms,
             payload_size: message.payload_size as u64,
             qos: message.qos,
@@ -611,24 +721,25 @@ impl From<MessageSample> for ChartSample {
 impl SelectedMessage {
     pub(crate) fn into_detail(self) -> MessageDetail {
         let Self { topic, message } = self;
-        let (preview, binary, truncated) =
-            message
-                .payload
-                .as_ref()
-                .map_or((None, false, false), |bytes| {
-                    let sample = &bytes[..bytes.len().min(DETAIL_PREVIEW_BYTES)];
-                    let (text, binary) = payload_preview(sample, sample.len() < bytes.len());
-                    (Some(text.into_owned()), binary, sample.len() < bytes.len())
-                });
+        let (preview, binary, truncated) = message.payload.as_ref().map_or_else(
+            || (message.preview.clone(), false, message.preview.is_some()),
+            |bytes| {
+                let sample = &bytes[..bytes.len().min(DETAIL_PREVIEW_BYTES)];
+                let (text, binary) = payload_preview(sample, sample.len() < bytes.len());
+                (Some(text.into_owned()), binary, sample.len() < bytes.len())
+            },
+        );
         MessageDetail {
             revision: message.revision,
             sequence: message.sequence,
+            topic_sequence: message.topic_sequence,
             topic: topic.to_string(),
             received_at_ms: message.received_at_ms,
             payload_size: message.payload_size as u64,
             qos: message.qos,
             retained: message.retained,
             preview,
+            payload_available: message.payload.is_some(),
             binary,
             truncated,
         }
@@ -729,12 +840,111 @@ mod tests {
             .unwrap()
             .into_detail();
         assert_eq!(first.payload_size, 4);
-        assert!(first.preview.is_none());
+        assert_eq!(first.preview.as_deref(), Some("four"));
+        assert!(!first.payload_available);
         assert_eq!(
             store.payload(store.topics["second"], 3).unwrap(),
             Bytes::from_static(b"two")
         );
         assert!(store.payload(store.topics["second"], 2).is_none());
+    }
+
+    #[test]
+    fn subscription_history_limits_keep_latest_and_prefer_the_highest_matching_limit() {
+        let subscription = |filter: &str, limit| Subscription {
+            filter: filter.into(),
+            qos: QoS::AtLeastOnce,
+            history_limit: Some(limit),
+        };
+        let mut store = TopicStore::with_subscriptions(vec![
+            subscription("lab/#", 0),
+            subscription("lab/+/reading", 2),
+            subscription("$share/group/lab/meter/#", 3),
+            subscription("$SYS/info", 1),
+        ]);
+        let send = |store: &mut TopicStore| {
+            for _ in 0..5 {
+                for topic in [
+                    "lab/state",
+                    "lab/sensor/reading",
+                    "lab/meter/reading",
+                    "$SYS/info",
+                ] {
+                    store.ingest(topic, Bytes::from_static(b"42"), QoS::AtLeastOnce, false);
+                }
+            }
+        };
+        let verify = |store: &TopicStore| {
+            for (topic, limit) in [
+                ("lab/state", 0),
+                ("lab/sensor/reading", 2),
+                ("lab/meter/reading", 3),
+                ("$SYS/info", 1),
+            ] {
+                let id = store.topics[topic];
+                let history = store.history_preview(id, 1);
+                assert_eq!(history.entries.len(), limit, "{topic}");
+                assert_eq!(store.recent_messages(id).count(), limit.max(1));
+            }
+            assert_eq!(store.history.len(), 3);
+        };
+        send(&mut store);
+        verify(&store);
+        store.clear();
+        send(&mut store);
+        verify(&store);
+    }
+
+    #[test]
+    fn busy_unrelated_topics_do_not_evict_a_sparse_topics_recent_history() {
+        let mut store = TopicStore::with_subscriptions(vec![Subscription {
+            filter: "z/#".into(),
+            qos: QoS::AtLeastOnce,
+            history_limit: Some(10),
+        }]);
+        let send = |store: &mut TopicStore, topic: &str| {
+            store.ingest(topic, Bytes::from_static(b"x"), QoS::AtLeastOnce, false);
+        };
+        send(&mut store, "z/target");
+        for device in 0..300 {
+            let topic = format!("z/device-{device}");
+            for _ in 0..11 {
+                send(&mut store, &topic);
+            }
+        }
+        send(&mut store, "z/target");
+        let history = store.history_preview(store.topics["z/target"], 1);
+        assert_eq!(history.entries.len(), 2);
+        assert_eq!(history.entries[0].message.topic_sequence, 2);
+        assert_eq!(history.entries[1].message.topic_sequence, 1);
+        assert!(history.entries[0].message.sequence > 3_000);
+    }
+
+    #[test]
+    fn payload_pressure_preserves_history_rows_and_previews() {
+        let mut store = TopicStore {
+            history_byte_budget: 4,
+            ..TopicStore::default()
+        };
+        let send = |store: &mut TopicStore, topic: &str, value: &'static [u8]| {
+            store.ingest(topic, Bytes::from_static(value), QoS::AtLeastOnce, false);
+        };
+        send(&mut store, "target", b"one");
+        send(&mut store, "target", b"two");
+        send(&mut store, "noise", b"aaa");
+        send(&mut store, "noise", b"bbb");
+        let id = store.topics["target"];
+        let history = store.history_preview(id, 1);
+        assert_eq!(history.entries.len(), 2);
+        assert_eq!(history.entries[1].preview.as_deref(), Some("one"));
+        assert!(!history.entries[1].payload_available);
+        assert_eq!(store.history_bytes, 3);
+        let detail = store
+            .detail_at(id, history.entries[1].message.sequence)
+            .unwrap()
+            .into_detail();
+        assert_eq!(detail.preview.as_deref(), Some("one"));
+        assert!(detail.truncated);
     }
 
     #[test]

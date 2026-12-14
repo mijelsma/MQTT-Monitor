@@ -4,9 +4,78 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mqtt_monitor::{
-    BrokerProfile, BrowserOptions, ConnectionState, MatchMode, MonitorSession, OutlineRequest,
-    Protocol, QoS, SearchScope,
+    BrokerConnection, BrokerProfile, BrowserOptions, ConnectionState, MatchMode, MonitorSession,
+    OutlineRequest, Protocol, QoS, SearchScope, Subscription,
 };
+
+#[test]
+#[ignore = "requires Mosquitto on 127.0.0.1:1884"]
+fn repeated_messages_appear_in_history_and_open_with_their_original_payload() {
+    let prefix = format!("mqtt-monitor-history-test/{}", std::process::id());
+    let topic = format!("{prefix}/value");
+    let session = MonitorSession::connect_with(BrokerConnection {
+        host: "127.0.0.1".into(),
+        port: 1884,
+        protocol: Protocol::Mqtt5,
+        client_id: None,
+        random_client_id_suffix: true,
+        username: None,
+        password: None,
+        tls: None,
+        subscriptions: vec![Subscription {
+            filter: format!("{prefix}/#"),
+            qos: QoS::AtLeastOnce,
+            history_limit: Some(10),
+        }],
+    })
+    .unwrap();
+    wait_until(|| session.connection_state() == ConnectionState::Connected);
+    for (index, payload) in ["first", "second", "third"].iter().enumerate() {
+        session
+            .publish(
+                topic.clone(),
+                payload.as_bytes().to_vec(),
+                QoS::AtLeastOnce,
+                false,
+            )
+            .unwrap();
+        wait_until(|| {
+            session
+                .snapshot(outline(&prefix))
+                .is_some_and(|view| view.received == index as u64 + 1)
+        });
+    }
+    let row = session
+        .snapshot(outline(&topic))
+        .unwrap()
+        .rows
+        .pop()
+        .unwrap();
+    let history = session.history_preview(row.id, None).unwrap();
+    assert_eq!(history.entries.len(), 3);
+    for (entry, (expected, number)) in
+        history
+            .entries
+            .iter()
+            .zip([("third", 3), ("second", 2), ("first", 1)])
+    {
+        assert_eq!(entry.preview.as_deref(), Some(expected));
+        assert_eq!(entry.message.topic_sequence, number);
+        assert_eq!(
+            session
+                .payload(row.id, entry.message.sequence)
+                .unwrap()
+                .as_slice(),
+            expected.as_bytes()
+        );
+    }
+    session.disconnect();
+    wait_until(|| session.connection_state() == ConnectionState::Disconnected);
+    assert_eq!(
+        session.history_preview(row.id, None).unwrap().entries.len(),
+        3
+    );
+}
 
 #[test]
 #[ignore = "requires Mosquitto on 127.0.0.1:1884 and the mosquitto_pub CLI"]
@@ -18,6 +87,67 @@ fn mqtt5_preserves_large_payloads() {
 #[ignore = "requires Mosquitto on 127.0.0.1:1884 and the mosquitto_pub CLI"]
 fn mqtt311_preserves_large_payloads() {
     round_trip(Protocol::Mqtt311, "mqttv311");
+}
+
+#[test]
+#[ignore = "requires Mosquitto on 127.0.0.1:1883 and :1884"]
+fn two_brokers_keep_independent_history_when_one_disconnects() {
+    let prefix = format!("mqtt-monitor-multi-test/{}", std::process::id());
+    let start = |port| {
+        MonitorSession::connect(BrokerProfile {
+            host: "127.0.0.1".to_owned(),
+            port,
+            protocol: Protocol::Mqtt5,
+            filter: format!("{prefix}/#"),
+            qos: QoS::AtLeastOnce,
+        })
+        .unwrap()
+    };
+    let first = start(1883);
+    let second = start(1884);
+    wait_until(|| first.connection_state() == ConnectionState::Connected);
+    wait_until(|| second.connection_state() == ConnectionState::Connected);
+
+    first
+        .publish(
+            format!("{prefix}/first"),
+            b"one".to_vec(),
+            QoS::AtLeastOnce,
+            false,
+        )
+        .unwrap();
+    second
+        .publish(
+            format!("{prefix}/second"),
+            b"two".to_vec(),
+            QoS::AtLeastOnce,
+            false,
+        )
+        .unwrap();
+    wait_until(|| first.snapshot(outline("")).unwrap().received == 1);
+    wait_until(|| second.snapshot(outline("")).unwrap().received == 1);
+
+    let first_id = first
+        .snapshot(outline("first"))
+        .unwrap()
+        .rows
+        .last()
+        .unwrap()
+        .id;
+    first.disconnect();
+    wait_until(|| first.connection_state() == ConnectionState::Disconnected);
+    second
+        .publish(
+            format!("{prefix}/second"),
+            b"three".to_vec(),
+            QoS::AtLeastOnce,
+            false,
+        )
+        .unwrap();
+    wait_until(|| second.snapshot(outline("")).unwrap().received == 2);
+    assert_eq!(first.snapshot(outline("")).unwrap().received, 1);
+    assert_eq!(first.history(first_id, None).unwrap().entries.len(), 1);
+    second.disconnect();
 }
 
 fn round_trip(protocol: Protocol, publisher_protocol: &str) {

@@ -1,0 +1,1091 @@
+use std::path::PathBuf;
+
+use anyhow::{Context as _, Result, ensure};
+use gpui::{
+    AnyElement, App, Context, Entity, FontWeight, IntoElement, PathPromptOptions, Window, div,
+    prelude::*, px,
+};
+use gpui_component::{
+    Disableable, IconName, Sizable,
+    button::{Button, ButtonVariants},
+    input::{Input, InputState},
+    menu::{DropdownMenu, PopupMenuItem},
+    switch::Switch,
+};
+
+use super::{
+    Editor, SettingsSection, appearance_choice, field, input_value, section_title, setting_row,
+};
+use crate::credentials;
+use crate::preferences::{Broker, BrokerSubscription};
+use crate::theme::Palette;
+use crate::workspace::Workspace;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum BrokerTab {
+    Connection,
+    Security,
+    Subscriptions,
+}
+
+impl BrokerTab {
+    const ALL: [Self; 3] = [Self::Connection, Self::Security, Self::Subscriptions];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Connection => "Connection",
+            Self::Security => "Security",
+            Self::Subscriptions => "Subscriptions",
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Self::Connection => IconName::Inbox,
+            Self::Security => IconName::Eye,
+            Self::Subscriptions => IconName::Folder,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Certificate {
+    Root,
+    Identity,
+    Key,
+}
+
+impl Certificate {
+    const ALL: [Self; 3] = [Self::Root, Self::Identity, Self::Key];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Root => "Root CA certificate",
+            Self::Identity => "Client certificate",
+            Self::Key => "Client private key",
+        }
+    }
+
+    fn path(self, broker: &mut Broker) -> &mut Option<PathBuf> {
+        match self {
+            Self::Root => &mut broker.root_ca,
+            Self::Identity => &mut broker.client_certificate,
+            Self::Key => &mut broker.client_key,
+        }
+    }
+
+    fn description(self, broker: &Broker) -> String {
+        let path = match self {
+            Self::Root => &broker.root_ca,
+            Self::Identity => &broker.client_certificate,
+            Self::Key => &broker.client_key,
+        };
+        path.as_deref().map_or_else(
+            || match self {
+                Self::Root => "System trust store".into(),
+                Self::Identity | Self::Key => "Optional PEM file".into(),
+            },
+            |path| {
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            },
+        )
+    }
+
+    fn configured(self, broker: &Broker) -> bool {
+        match self {
+            Self::Root => broker.root_ca.is_some(),
+            Self::Identity => broker.client_certificate.is_some(),
+            Self::Key => broker.client_key.is_some(),
+        }
+    }
+}
+
+pub struct BrokerEditor {
+    index: Option<usize>,
+    draft: Broker,
+    tab: BrokerTab,
+    name: Entity<InputState>,
+    group: Entity<InputState>,
+    host: Entity<InputState>,
+    port: Entity<InputState>,
+    client_id: Entity<InputState>,
+    username: Entity<InputState>,
+    password: Entity<InputState>,
+    show_password: bool,
+    remove_password: bool,
+    subscription: Option<SubscriptionEditor>,
+}
+
+struct SubscriptionEditor {
+    index: Option<usize>,
+    name: Entity<InputState>,
+    filter: Entity<InputState>,
+    qos: u8,
+    history: bool,
+    retention: Entity<InputState>,
+}
+
+impl BrokerEditor {
+    fn subscriptions(&self) -> &[BrokerSubscription] {
+        self.draft
+            .subscriptions
+            .as_deref()
+            .expect("broker editor subscriptions")
+    }
+
+    fn subscriptions_mut(&mut self) -> &mut Vec<BrokerSubscription> {
+        self.draft
+            .subscriptions
+            .as_mut()
+            .expect("broker editor subscriptions")
+    }
+
+    fn settings(&self, cx: &App) -> Result<Broker> {
+        let mut broker = self.draft.clone();
+        broker.name = input_value(&self.name, cx).trim().to_owned();
+        broker.group = optional_input(&self.group, cx);
+        broker.host = input_value(&self.host, cx).trim().to_owned();
+        broker.port = input_value(&self.port, cx)
+            .trim()
+            .parse()
+            .context("Enter a port between 1 and 65535 on the Connection tab.")?;
+        broker.client_id = optional_input(&self.client_id, cx);
+        broker.username = optional_input(&self.username, cx);
+        Ok(broker)
+    }
+}
+
+impl Workspace {
+    pub fn edit_broker(
+        &mut self,
+        editing: Option<usize>,
+        duplicate: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut broker = editing.or(duplicate).map_or_else(
+            || Broker {
+                host: String::new(),
+                port: 1883,
+                mqtt5: self.preferences.default_mqtt5,
+                ..Broker::default()
+            },
+            |index| self.preferences.brokers[index].clone(),
+        );
+        if duplicate.is_some() {
+            broker.name.push_str(" copy");
+        } else if editing.is_none() {
+            broker.name.clear();
+        }
+        let subscriptions = if editing.or(duplicate).is_none() {
+            vec![BrokerSubscription {
+                filter: "#".into(),
+                name: String::new(),
+                qos: 1,
+                history_limit: Some(10),
+            }]
+        } else {
+            broker.subscriptions().into_owned()
+        };
+        broker.subscriptions = Some(subscriptions);
+        broker.filter.clear();
+
+        self.editor = Some(Editor::Broker(Box::new(BrokerEditor {
+            index: editing,
+            tab: BrokerTab::Connection,
+            name: new_field(window, cx, "e.g. Home broker", &broker.name),
+            group: new_field(
+                window,
+                cx,
+                "Optional, e.g. Home",
+                broker.group.as_deref().unwrap_or_default(),
+            ),
+            host: new_field(window, cx, "broker.example.com", &broker.host),
+            port: new_field(window, cx, "1883", &broker.port.to_string()),
+            client_id: new_field(
+                window,
+                cx,
+                "mqtt-monitor",
+                broker.client_id.as_deref().unwrap_or_default(),
+            ),
+            username: new_field(
+                window,
+                cx,
+                "Optional",
+                broker.username.as_deref().unwrap_or_default(),
+            ),
+            password: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Optional")
+                    .masked(true)
+            }),
+            draft: broker,
+            show_password: false,
+            remove_password: false,
+            subscription: None,
+        })));
+        self.notice = None;
+        cx.notify();
+    }
+
+    pub(super) fn broker_editor_section(&self) -> usize {
+        match &self.editor {
+            Some(Editor::Broker(editor)) if editor.subscription.is_some() => 5,
+            Some(Editor::Broker(editor)) => 1 + editor.tab as usize,
+            _ => 0,
+        }
+    }
+
+    fn update_broker_editor(
+        &mut self,
+        cx: &mut Context<Self>,
+        update: impl FnOnce(&mut BrokerEditor),
+    ) {
+        if let Some(Editor::Broker(editor)) = &mut self.editor {
+            update(editor);
+            self.notice = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn broker_editor_view(
+        &self,
+        editor: &BrokerEditor,
+        theme: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = if editor.index.is_some() {
+            "Edit broker"
+        } else {
+            "Add broker"
+        };
+        let name = editor.draft.name.clone();
+        let subscription_open = editor.subscription.is_some();
+        let tabs = BrokerTab::ALL.map(|tab| {
+            let active = tab == editor.tab;
+            appearance_choice(("broker-tab", tab as usize), tab.label(), active, theme, cx)
+                .small()
+                .h(px(34.0))
+                .icon(tab.icon())
+                .label(tab.label())
+                .disabled(subscription_open && !active)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.update_broker_editor(cx, |editor| editor.tab = tab);
+                }))
+        });
+        let content = match editor.tab {
+            BrokerTab::Connection => self.broker_connection_fields(editor, theme, cx),
+            BrokerTab::Security => self.broker_security_fields(editor, theme, cx),
+            BrokerTab::Subscriptions => self.broker_subscriptions(editor, theme, cx),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div().flex().items_center().gap_3().child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(19.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                        .when(!name.trim().is_empty(), |title| {
+                            title.child(div().truncate().text_color(theme.secondary).child(name))
+                        }),
+                ),
+            )
+            .child(theme.surface().p_1().flex().gap_1().children(tabs))
+            .child(content)
+            .into_any_element()
+    }
+
+    fn broker_connection_fields(
+        &self,
+        editor: &BrokerEditor,
+        theme: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let group_names: Vec<_> = self
+            .preferences
+            .broker_groups()
+            .into_iter()
+            .filter_map(|(name, _)| name)
+            .collect();
+        let group_view = cx.entity().downgrade();
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_title(theme, "Profile"))
+            .child(
+                theme
+                    .surface()
+                    .child(div().p_4().child(field(theme, "Name", &editor.name)))
+                    .child(
+                        div()
+                            .p_4()
+                            .flex()
+                            .items_end()
+                            .gap_2()
+                            .child(field(theme, "Group", &editor.group))
+                            .when(!group_names.is_empty(), |row| {
+                                row.child(
+                                    Button::new("broker-group-options")
+                                        .small()
+                                        .outline()
+                                        .icon(IconName::Folder)
+                                        .label("Existing groups")
+                                        .tooltip("Choose a saved group or type a new one")
+                                        .dropdown_menu(move |mut menu, _, _| {
+                                            let view = group_view.clone();
+                                            menu =
+                                                menu.item(PopupMenuItem::new("No group").on_click(
+                                                    move |_, window, cx| {
+                                                        let _ = view.update(cx, |view, cx| {
+                                                            if let Some(Editor::Broker(editor)) =
+                                                                &mut view.editor
+                                                            {
+                                                                editor.group.update(
+                                                                    cx,
+                                                                    |input, cx| {
+                                                                        input.set_value(
+                                                                            "", window, cx,
+                                                                        )
+                                                                    },
+                                                                );
+                                                            }
+                                                            cx.notify();
+                                                        });
+                                                    },
+                                                ));
+                                            for group in &group_names {
+                                                let group = group.clone();
+                                                let view = group_view.clone();
+                                                menu = menu.item(
+                                                    PopupMenuItem::new(group.clone()).on_click(
+                                                        move |_, window, cx| {
+                                                            let _ = view.update(cx, |view, cx| {
+                                                                if let Some(Editor::Broker(
+                                                                    editor,
+                                                                )) = &mut view.editor
+                                                                {
+                                                                    editor.group.update(
+                                                                        cx,
+                                                                        |input, cx| {
+                                                                            input.set_value(
+                                                                                group.clone(),
+                                                                                window,
+                                                                                cx,
+                                                                            )
+                                                                        },
+                                                                    );
+                                                                }
+                                                                cx.notify();
+                                                            });
+                                                        },
+                                                    ),
+                                                );
+                                            }
+                                            menu
+                                        }),
+                                )
+                            }),
+                    ),
+            )
+            .child(section_title(theme, "MQTT connection"))
+            .child(
+                theme
+                    .surface()
+                    .child(
+                        div()
+                            .p_4()
+                            .flex()
+                            .gap_3()
+                            .child(field(theme, "Host", &editor.host))
+                            .child(div().w(px(90.0)).child(field(theme, "Port", &editor.port))),
+                    )
+                    .child(setting_row(
+                        theme,
+                        "Protocol",
+                        "Choose the MQTT version supported by the broker.",
+                        div().flex().gap_1().children(
+                            [(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].map(|(mqtt5, label)| {
+                                appearance_choice(
+                                    ("broker-protocol", usize::from(mqtt5)),
+                                    label,
+                                    editor.draft.mqtt5 == mqtt5,
+                                    theme,
+                                    cx,
+                                )
+                                .small()
+                                .label(label)
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.update_broker_editor(cx, |editor| {
+                                            editor.draft.mqtt5 = mqtt5
+                                        });
+                                    },
+                                ))
+                            }),
+                        ),
+                    ))
+                    .child(
+                        div()
+                            .p_4()
+                            .child(field(theme, "Client ID", &editor.client_id)),
+                    )
+                    .child(setting_row(
+                        theme,
+                        "Unique client ID suffix",
+                        "Append a suffix to avoid sharing a client ID with another connection.",
+                        Switch::new("broker-client-suffix")
+                            .checked(editor.draft.random_client_id_suffix)
+                            .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                view.update_broker_editor(cx, |editor| {
+                                    editor.draft.random_client_id_suffix = *checked
+                                });
+                            })),
+                    )),
+            )
+            .into_any_element()
+    }
+
+    fn broker_security_fields(
+        &self,
+        editor: &BrokerEditor,
+        theme: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let saved_password = editor.draft.password_ref.is_some();
+        div().flex().flex_col().gap_3()
+            .child(section_title(theme, "Authentication"))
+            .child(theme.surface().p_4().flex().flex_col().gap_3()
+                .child(field(theme, "Username", &editor.username))
+                .child(div().flex().flex_col().gap_1()
+                    .child(div().text_size(px(12.0)).text_color(theme.secondary).child("Password"))
+                    .child(Input::new(&editor.password).suffix(
+                        Button::new("broker-password-visibility")
+                            .xsmall().ghost()
+                            .icon(if editor.show_password { IconName::EyeOff } else { IconName::Eye })
+                            .tooltip(if editor.show_password { "Hide password" } else { "Show password" })
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                if let Some(Editor::Broker(editor)) = &mut view.editor {
+                                    editor.show_password = !editor.show_password;
+                                    editor.password.update(cx, |state, cx| {
+                                        state.set_masked(!editor.show_password, window, cx);
+                                    });
+                                    cx.notify();
+                                }
+                            }))
+                    )))
+                .when(saved_password, |card| {
+                    card.child(div().flex().items_center().gap_2()
+                        .child(div().flex_1().text_size(px(12.0)).text_color(theme.secondary).child(
+                            if editor.remove_password { "Saved password will be removed." } else { "Password saved in Keychain. Enter a new value to replace it." }
+                        ))
+                        .child(Button::new("broker-clear-password").small().outline()
+                            .label(if editor.remove_password { "Keep password" } else { "Remove password" })
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.update_broker_editor(cx, |editor| editor.remove_password = !editor.remove_password);
+                            }))))
+                }))
+            .child(section_title(theme, "Transport security"))
+            .child(theme.surface()
+                .child(setting_row(theme, "Use TLS", "Encrypt the connection to the broker.",
+                    Switch::new("broker-tls").checked(editor.draft.tls)
+                        .on_click(cx.listener(|view, checked: &bool, window, cx| {
+                            if let Some(Editor::Broker(editor)) = &mut view.editor {
+                                editor.draft.tls = *checked;
+                                let port = input_value(&editor.port, cx);
+                                let standard = if *checked { ("1883", "8883") } else { ("8883", "1883") };
+                                if port.trim() == standard.0 {
+                                    editor.port.update(cx, |input, cx| input.set_value(standard.1, window, cx));
+                                }
+                                cx.notify();
+                            }
+                        }))
+                ))
+                .when(editor.draft.tls, |card| {
+                    card.child(setting_row(theme, "Verify broker certificate", 
+                        if editor.draft.verify_server { "Verify the certificate chain and hostname." } else { "The broker’s identity will not be verified." },
+                        Switch::new("broker-verify-certificate").checked(editor.draft.verify_server)
+                            .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                view.update_broker_editor(cx, |editor| editor.draft.verify_server = *checked);
+                            }))
+                    ))
+                }))
+            .when(editor.draft.tls, |pane| {
+                pane.child(section_title(theme, "Certificates"))
+                    .child(theme.surface().children(Certificate::ALL.map(|kind| {
+                        let configured = kind.configured(&editor.draft);
+                        setting_row(theme, kind.label(), kind.description(&editor.draft),
+                            div().flex().gap_1()
+                                .child(Button::new(("broker-choose-file", kind as usize)).small().outline()
+                                    .icon(IconName::FolderOpen)
+                                    .label(if configured { "Replace" } else { "Choose" })
+                                    .on_click(cx.listener(move |view, _, _, cx| view.choose_certificate(kind, cx))))
+                                .when(configured, |buttons| {
+                                    buttons.child(Button::new(("broker-remove-file", kind as usize)).small().ghost()
+                                        .icon(IconName::Close).tooltip("Remove file")
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.update_broker_editor(cx, |editor| *kind.path(&mut editor.draft) = None);
+                                        })))
+                                })
+                        )
+                    })))
+            })
+            .into_any_element()
+    }
+
+    fn choose_certificate(&mut self, kind: Certificate, cx: &mut Context<Self>) {
+        let Some(Editor::Broker(editor)) = &self.editor else {
+            return;
+        };
+        let id = editor.name.entity_id();
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(kind.label().into()),
+        });
+        cx.spawn(async move |entity, cx| {
+            let Ok(result) = chosen.await else { return };
+            let _ = entity.update(cx, |view, cx| {
+                let Some(Editor::Broker(editor)) = &mut view.editor else {
+                    return;
+                };
+                if editor.name.entity_id() != id {
+                    return;
+                }
+                match result {
+                    Ok(Some(paths)) => {
+                        *kind.path(&mut editor.draft) = paths.into_iter().next();
+                        view.notice = None;
+                        cx.notify();
+                    }
+                    Ok(None) => {}
+                    Err(error) => view.report(error.to_string(), true, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn broker_subscriptions(
+        &self,
+        editor: &BrokerEditor,
+        theme: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(subscription) = &editor.subscription {
+            return self.subscription_fields(subscription, theme, cx);
+        }
+        let subscriptions = editor.subscriptions();
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(section_title(theme, "Topic filters"))
+                    .child(
+                        Button::new("broker-add-subscription")
+                            .small()
+                            .outline()
+                            .icon(IconName::Plus)
+                            .label("Add subscription")
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.edit_subscription(None, window, cx)
+                            })),
+                    ),
+            )
+            .child(
+                theme
+                    .surface()
+                    .when(subscriptions.is_empty(), |card| {
+                        card.child(
+                            div()
+                                .p_4()
+                                .text_color(theme.secondary)
+                                .child("Add a topic filter to receive messages from this broker."),
+                        )
+                    })
+                    .children(subscriptions.iter().enumerate().map(|(index, sub)| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2p5()
+                            .when(index > 0, |row| row.border_t_1().border_color(theme.border))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .truncate()
+                                            .child(sub.label().to_owned()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(theme.secondary)
+                                            .truncate()
+                                            .child(if sub.name.is_empty() {
+                                                format!("QoS {} · {}", sub.qos, sub.history_label())
+                                            } else {
+                                                format!(
+                                                    "{} · QoS {} · {}",
+                                                    sub.filter,
+                                                    sub.qos,
+                                                    sub.history_label()
+                                                )
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                Button::new(("broker-edit-subscription", index))
+                                    .small()
+                                    .outline()
+                                    .label("Edit")
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        view.edit_subscription(Some(index), window, cx)
+                                    })),
+                            )
+                            .when(subscriptions.len() > 1, |row| {
+                                row.children(
+                                    [
+                                        (index.checked_sub(1), IconName::ArrowUp, "Move up"),
+                                        (
+                                            (index + 1 < subscriptions.len()).then_some(index + 1),
+                                            IconName::ArrowDown,
+                                            "Move down",
+                                        ),
+                                    ]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(
+                                        |(direction, (target, icon, label))| {
+                                            Button::new((
+                                                "broker-move-subscription",
+                                                index * 2 + direction,
+                                            ))
+                                            .small()
+                                            .ghost()
+                                            .icon(icon)
+                                            .tooltip(label)
+                                            .disabled(target.is_none())
+                                            .on_click(
+                                                cx.listener(move |view, _, _, cx| {
+                                                    if let Some(target) = target {
+                                                        view.update_broker_editor(cx, |editor| {
+                                                            editor
+                                                                .subscriptions_mut()
+                                                                .swap(index, target)
+                                                        });
+                                                    }
+                                                }),
+                                            )
+                                        },
+                                    ),
+                                )
+                            })
+                            .child(
+                                Button::new(("broker-remove-subscription", index))
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::Delete)
+                                    .tooltip("Remove subscription")
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.update_broker_editor(cx, |editor| {
+                                            editor.subscriptions_mut().remove(index);
+                                        });
+                                    })),
+                            )
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn edit_subscription(
+        &mut self,
+        index: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Editor::Broker(editor)) = &mut self.editor else {
+            return;
+        };
+        let existing = index.and_then(|index| editor.subscriptions().get(index));
+        let retention = existing.map_or(10, |sub| {
+            sub.history_limit
+                .unwrap_or(mqtt_monitor::Subscription::MAX_HISTORY)
+                .max(1)
+        });
+        editor.subscription = Some(SubscriptionEditor {
+            index,
+            name: new_field(window, cx, "Optional", existing.map_or("", |sub| &sub.name)),
+            filter: new_field(
+                window,
+                cx,
+                "e.g. home/+/sensor/#",
+                existing.map_or("", |sub| &sub.filter),
+            ),
+            qos: existing.map_or(1, |sub| sub.qos),
+            history: existing.is_none_or(|sub| sub.history_limit != Some(0)),
+            retention: new_field(window, cx, "10", &retention.to_string()),
+        });
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn subscription_fields(
+        &self,
+        sub: &SubscriptionEditor,
+        theme: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_title(
+                theme,
+                if sub.index.is_some() {
+                    "Edit subscription"
+                } else {
+                    "New subscription"
+                },
+            ))
+            .child(
+                theme
+                    .surface()
+                    .child(
+                        div()
+                            .p_4()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .child(field(theme, "Topic filter", &sub.filter))
+                            .child(field(theme, "Display name", &sub.name)),
+                    )
+                    .child(setting_row(
+                        theme,
+                        "Quality of service",
+                        ["At most once", "At least once", "Exactly once"]
+                            [usize::from(sub.qos.min(2))],
+                        div().flex().gap_1().children(
+                            [(0, "QoS 0"), (1, "QoS 1"), (2, "QoS 2")].map(|(qos, label)| {
+                                appearance_choice(
+                                    ("subscribe-qos", qos as usize),
+                                    label,
+                                    sub.qos == qos,
+                                    theme,
+                                    cx,
+                                )
+                                .small()
+                                .label(label)
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.update_broker_editor(cx, |editor| {
+                                            if let Some(sub) = &mut editor.subscription {
+                                                sub.qos = qos;
+                                            }
+                                        });
+                                    },
+                                ))
+                            }),
+                        ),
+                    )),
+            )
+            .child(section_title(theme, "Message history"))
+            .child(
+                theme
+                    .surface()
+                    .child(setting_row(
+                        theme,
+                        "Keep history",
+                        if sub.history {
+                            "Keep recent messages for topics matching this filter."
+                        } else {
+                            "Other matching filters can still retain history."
+                        },
+                        Switch::new("subscription-history")
+                            .checked(sub.history)
+                            .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                view.update_broker_editor(cx, |editor| {
+                                    if let Some(sub) = &mut editor.subscription {
+                                        sub.history = *checked;
+                                    }
+                                });
+                            })),
+                    ))
+                    .when(sub.history, |card| {
+                        card.child(setting_row(
+                            theme,
+                            "Messages per topic",
+                            "Overlapping filters use the highest enabled limit.",
+                            div().w(px(80.0)).child(Input::new(&sub.retention)),
+                        ))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn cancel_sub_editor(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(Editor::Broker(editor)) = &mut self.editor
+            && editor.subscription.take().is_some()
+        {
+            editor.tab = BrokerTab::Subscriptions;
+            self.notice = None;
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn commit_broker_editor(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let Some(Editor::Broker(editor)) = &mut self.editor else {
+            return Ok(());
+        };
+        if let Some(sub) = &editor.subscription {
+            let subscription = BrokerSubscription {
+                filter: input_value(&sub.filter, cx).trim().into(),
+                name: input_value(&sub.name, cx).trim().into(),
+                qos: sub.qos,
+                history_limit: if sub.history {
+                    let limit = input_value(&sub.retention, cx)
+                        .trim()
+                        .parse::<usize>()
+                        .context("Enter a history limit between 1 and 1000 messages.")?;
+                    ensure!(
+                        limit > 0,
+                        "Enter a history limit between 1 and 1000 messages."
+                    );
+                    if limit == mqtt_monitor::Subscription::MAX_HISTORY
+                        && sub.index.is_some_and(|index| {
+                            editor.subscriptions()[index].history_limit.is_none()
+                        })
+                    {
+                        None
+                    } else {
+                        Some(limit)
+                    }
+                } else {
+                    Some(0)
+                },
+            };
+            subscription.subscription().validated()?;
+            ensure!(
+                !editor
+                    .subscriptions()
+                    .iter()
+                    .enumerate()
+                    .any(|(i, other)| Some(i) != sub.index && other.filter == subscription.filter),
+                "A subscription already uses this topic filter."
+            );
+            match sub.index {
+                Some(index) => editor.subscriptions_mut()[index] = subscription,
+                None => editor.subscriptions_mut().push(subscription),
+            }
+            self.cancel_sub_editor(cx);
+            return Ok(());
+        }
+
+        let mut broker = editor.settings(cx)?;
+        let index = editor.index;
+        if let Some(group) = &broker.group
+            && let Some(existing) = self
+                .preferences
+                .brokers
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| Some(*other) != index)
+                .filter_map(|(_, broker)| broker.group.as_ref())
+                .find(|existing| existing.eq_ignore_ascii_case(group))
+        {
+            broker.group = Some(existing.clone());
+        }
+        let old = index.map(|index| &self.preferences.brokers[index]);
+        let password = input_value(&editor.password, cx);
+        let password = if !password.is_empty() {
+            Some(password)
+        } else if index.is_none() && !editor.remove_password {
+            broker
+                .password_ref
+                .as_deref()
+                .map(credentials::read)
+                .transpose()?
+        } else {
+            None
+        };
+        self.preferences.validate_broker(&broker, index)?;
+        let connection = broker.connection(password.clone()).validated()?;
+        if let Some(tls) = &connection.tls
+            && old.is_none_or(|previous| previous.connection(None).tls.as_ref() != Some(tls))
+        {
+            tls.transport().map_err(anyhow::Error::msg)?;
+        }
+
+        let new_reference = if let Some(password) = password {
+            ensure!(
+                self.store.is_some(),
+                "Settings storage is unavailable. The password was not saved."
+            );
+            Some(credentials::store(&password)?)
+        } else {
+            None
+        };
+        if index.is_none() || editor.remove_password || new_reference.is_some() {
+            broker.password_ref = new_reference.clone();
+        }
+        let stale_reference = old
+            .and_then(|previous| previous.password_ref.clone())
+            .filter(|reference| Some(reference) != broker.password_ref.as_ref());
+        let reconnect = index
+            .and_then(|index| self.broker_monitor(index))
+            .is_some_and(crate::monitor::Monitor::active)
+            && old.is_some_and(|previous| {
+                previous.password_ref != broker.password_ref
+                    || previous.connection(None) != broker.connection(None)
+            });
+        let mut preferences = self.preferences.clone();
+        if let Some(index) = index {
+            let old = std::mem::replace(&mut preferences.brokers[index], broker.clone());
+            if old.name != broker.name
+                && let Some(charts) = preferences.charts.remove(&old.name)
+            {
+                preferences.charts.insert(broker.name, charts);
+            }
+        } else {
+            preferences.brokers.push(broker);
+        }
+        if let Some(store) = &self.store
+            && let Err(error) = store.write(&preferences)
+        {
+            if let Some(reference) = new_reference {
+                credentials::delete(&reference);
+            }
+            return Err(error.context("Could not save the broker profile."));
+        }
+        self.preferences = preferences;
+        if index.is_none() {
+            self.inactive_monitors
+                .push(Some(crate::monitor::Monitor::new(
+                    self.preferences.default_scope,
+                    self.preferences.default_match,
+                )));
+        }
+        if let Some(reference) = stale_reference {
+            credentials::delete(&reference);
+        }
+        self.close_settings_editor(cx);
+        if reconnect && let Some(index) = index {
+            self.connect_broker(index, cx);
+        }
+        Ok(())
+    }
+
+    pub(super) fn remove_broker(&mut self, index: usize, cx: &mut Context<Self>) -> Result<()> {
+        let active = self.preferences.active;
+        let mut preferences = self.preferences.clone();
+        if preferences.brokers.len() <= 1 || index >= preferences.brokers.len() {
+            return Ok(());
+        }
+        let broker = preferences.brokers.remove(index);
+        preferences.charts.remove(&broker.name);
+        preferences
+            .connected_brokers
+            .retain(|connected| *connected != index);
+        for connected in &mut preferences.connected_brokers {
+            if *connected > index {
+                *connected -= 1;
+            }
+        }
+        preferences.active = if index == active {
+            0
+        } else if index < active {
+            active - 1
+        } else {
+            active
+        };
+        if let Some(store) = &self.store {
+            store
+                .write(&preferences)
+                .context("Could not delete the broker profile.")?;
+        }
+        let previous = std::mem::replace(
+            &mut self.monitor,
+            crate::monitor::Monitor::new(
+                self.preferences.default_scope,
+                self.preferences.default_match,
+            ),
+        );
+        let mut monitors = std::mem::take(&mut self.inactive_monitors);
+        monitors[active] = Some(previous);
+        let removed = monitors
+            .remove(index)
+            .expect("deleted broker monitor exists");
+        removed.disconnect();
+        self.monitor = monitors[preferences.active]
+            .take()
+            .expect("selected broker monitor exists");
+        self.inactive_monitors = monitors;
+        self.preferences = preferences;
+        if let Some(reference) = broker.password_ref {
+            credentials::delete(&reference);
+        }
+        if index == active {
+            self.dashboard.reset();
+            self.tree_cursor = None;
+            self.reset_topic_scroll();
+        }
+        self.refresh_monitor();
+        self.confirm_delete_broker = None;
+        cx.notify();
+        Ok(())
+    }
+
+    pub(super) fn save_editor_label(&self) -> &'static str {
+        match &self.editor {
+            Some(Editor::Broker(editor)) if editor.subscription.is_some() => "Save subscription",
+            Some(Editor::Broker(_)) => "Save broker",
+            _ => "Save",
+        }
+    }
+
+    pub fn show_broker_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.section = SettingsSection::Brokers;
+        self.navigate(crate::workspace::Page::Settings, window, cx);
+    }
+}
+
+fn new_field(
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+    hint: &'static str,
+    value: &str,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(hint)
+            .default_value(value.to_owned())
+    })
+}
+
+fn optional_input(state: &Entity<InputState>, cx: &App) -> Option<String> {
+    let value = input_value(state, cx).trim().to_owned();
+    (!value.is_empty()).then_some(value)
+}

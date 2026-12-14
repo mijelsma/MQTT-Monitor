@@ -1,0 +1,49 @@
+use anyhow::Result;
+
+#[cfg(target_os = "macos")]
+const SERVICE: &str = "com.micheljelsma.mqttmonitor.gpui.broker";
+#[cfg(target_os = "macos")]
+const FLUTTER_SERVICE: &str = "MQTT Monitor";
+pub const FLUTTER_REFERENCE_PREFIX: &str = "flutter-keychain:";
+
+#[cfg(target_os = "macos")]
+pub fn read(reference: &str) -> Result<String> {
+    use anyhow::Context as _;
+    let (service, account) = reference
+        .strip_prefix(FLUTTER_REFERENCE_PREFIX)
+        .map_or((SERVICE, reference), |account| (FLUTTER_SERVICE, account));
+    let bytes = security_framework::passwords::get_generic_password(service, account)
+        .context("Could not read the broker password from Keychain. Re-enter it in Settings.")?;
+    Ok(String::from_utf8(bytes)?)
+}
+
+#[cfg(target_os = "macos")]
+pub fn store(password: &str) -> Result<String> {
+    use anyhow::Context as _;
+    let reference = uuid::Uuid::new_v4().to_string();
+    security_framework::passwords::set_generic_password(SERVICE, &reference, password.as_bytes())
+        .context("Could not save the broker password to Keychain.")?;
+    Ok(reference)
+}
+
+#[cfg(target_os = "macos")]
+pub fn delete(reference: &str) {
+    if reference.starts_with(FLUTTER_REFERENCE_PREFIX) {
+        // The Flutter installation still owns this item.
+        return;
+    }
+    let _ = security_framework::passwords::delete_generic_password(SERVICE, reference);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn read(_: &str) -> Result<String> {
+    anyhow::bail!("This profile uses a password stored in macOS Keychain.")
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn store(_: &str) -> Result<String> {
+    anyhow::bail!("Saving broker passwords requires macOS Keychain.")
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn delete(_: &str) {}

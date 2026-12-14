@@ -1,11 +1,13 @@
 use gpui::{Hsla, IntoElement, Rgba, SharedString, WindowAppearance, div, prelude::*, px, rgb};
-use gpui_component::{Icon, IconName};
+use gpui_component::Icon;
 
-use crate::preferences::Appearance;
+use crate::preferences::{Appearance, ThemePreset};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub background: Rgba,
+    pub title_bar: Rgba,
+    pub pane: Rgba,
     pub input: Rgba,
     pub surface: Rgba,
     pub control: Rgba,
@@ -13,6 +15,7 @@ pub struct Palette {
     pub primary: Rgba,
     pub secondary: Rgba,
     pub muted: Rgba,
+    pub tertiary: Rgba,
     pub accent: Rgba,
     pub accent_fill: Rgba,
     pub on_accent: Rgba,
@@ -20,6 +23,56 @@ pub struct Palette {
     pub success: Rgba,
     pub amber: Rgba,
     pub error: Rgba,
+}
+
+struct Surfaces {
+    background: u32,
+    title_bar: u32,
+    pane: u32,
+    input: u32,
+    surface: u32,
+    control: u32,
+    border: u32,
+}
+
+impl Surfaces {
+    fn new(preset: ThemePreset, dark: bool) -> Self {
+        let [background, title_bar, pane, input, surface, control, border] = match (preset, dark) {
+            (ThemePreset::Graphite, true) => [
+                0x151515, 0x222221, 0x1A1A19, 0x1A1A19, 0x232322, 0x2C2C2A, 0x383836,
+            ],
+            (ThemePreset::Graphite, false) => [
+                0xF9F8F6, 0xEFEEEA, 0xF4F3F0, 0xF5F4F1, 0xFFFFFF, 0xEDECE8, 0xDEDDD8,
+            ],
+            (ThemePreset::Slate, true) => [
+                0x111823, 0x1D2839, 0x182130, 0x182130, 0x202B3D, 0x293950, 0x374963,
+            ],
+            (ThemePreset::Slate, false) => [
+                0xEDF3FA, 0xDDE7F4, 0xE5EDF8, 0xF0F5FB, 0xF9FCFF, 0xE1EAF7, 0xCDD9EB,
+            ],
+            (ThemePreset::Forest, true) => [
+                0x121B17, 0x1E2D25, 0x17231D, 0x17231D, 0x213127, 0x2B3D32, 0x384E41,
+            ],
+            (ThemePreset::Forest, false) => [
+                0xEDF4EF, 0xDDEBE1, 0xE5EFE7, 0xF0F6F1, 0xFAFDFB, 0xE1EDE4, 0xCBDECF,
+            ],
+            (ThemePreset::Sand, true) => [
+                0x1F1815, 0x302620, 0x271E19, 0x271E19, 0x322720, 0x41332A, 0x504136,
+            ],
+            (ThemePreset::Sand, false) => [
+                0xFAF2E6, 0xF0E3D0, 0xF6EADC, 0xFBF4E9, 0xFFFAF3, 0xF2E6D5, 0xE4D4BF,
+            ],
+        };
+        Self {
+            background,
+            title_bar,
+            pane,
+            input,
+            surface,
+            control,
+            border,
+        }
+    }
 }
 
 impl Palette {
@@ -34,7 +87,7 @@ impl Palette {
         }
     }
 
-    pub fn new(dark: bool, accent_color: u32) -> Self {
+    pub fn new(dark: bool, accent_color: u32, preset: ThemePreset) -> Self {
         let shade = |dark_color, light_color| rgb(if dark { dark_color } else { light_color });
         let accent = rgb(accent_color & 0xFFFFFF);
         let accent_fill = Rgba {
@@ -43,22 +96,34 @@ impl Palette {
             b: accent.b * 0.85,
             a: accent.a,
         };
-        let accent_text = if dark { accent } else { accent_fill };
+        let accent_text = if dark {
+            accent.blend(Rgba {
+                a: 0.15,
+                ..rgb(0xFFFFFF)
+            })
+        } else {
+            accent_fill
+        };
+        let tones = Surfaces::new(preset, dark);
+        let surface = rgb(tones.surface);
         let on_accent = contrast_foreground(accent_fill);
         Self {
-            background: shade(0x09090B, 0xFAFAFA),
-            input: shade(0x27272A, 0xF4F4F5),
-            surface: shade(0x18181B, 0xFFFFFF),
-            control: shade(0x1C1C20, 0xEFF1F5),
-            border: shade(0x2E2E33, 0xDCE0E8),
-            primary: shade(0xFAFAFA, 0x171C26),
-            secondary: shade(0xA1A1AA, 0x52525B),
-            muted: shade(0x71717A, 0x71717A),
+            background: rgb(tones.background),
+            title_bar: rgb(tones.title_bar),
+            pane: rgb(tones.pane),
+            input: rgb(tones.input),
+            surface,
+            control: rgb(tones.control),
+            border: rgb(tones.border),
+            primary: shade(0xF3F2EF, 0x252422),
+            secondary: shade(0xB6B5AF, 0x575550),
+            muted: shade(0x94938D, 0x6E6C65),
+            tertiary: shade(0x767671, 0x77756E),
             accent: accent_text,
             accent_fill,
             on_accent,
-            selected: shade(0x18263E, 0xDCEDFF),
-            success: shade(0x4ADE80, 0x15803D),
+            selected: surface.blend(Rgba { a: 0.16, ..accent }),
+            success: shade(0x62D1A2, 0x16764C),
             amber: shade(0xFBBF24, 0xA15B09),
             error: shade(0xFB7185, 0xAE2941),
         }
@@ -72,7 +137,7 @@ impl Palette {
             .rounded(px(11.0))
     }
 
-    pub fn icon(self, name: IconName, color: Rgba) -> Icon {
+    pub fn icon(self, name: impl Into<Icon>, color: Rgba) -> Icon {
         Icon::new(name).text_color(color)
     }
 

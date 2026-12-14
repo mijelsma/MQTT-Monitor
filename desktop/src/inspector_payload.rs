@@ -7,6 +7,17 @@ use crate::theme::Palette;
 
 pub const BYTE_PREVIEW_LIMIT: usize = 256;
 
+pub fn line_numbers(text: &str) -> String {
+    let mut numbers = String::new();
+    for (index, _) in text.lines().enumerate() {
+        if index != 0 {
+            numbers.push('\n');
+        }
+        write!(numbers, "{}", index + 1).expect("writes to String succeed");
+    }
+    numbers
+}
+
 pub fn hex_preview(bytes: &[u8]) -> String {
     let mut text = String::new();
     for offset in (0..bytes.len()).step_by(16) {

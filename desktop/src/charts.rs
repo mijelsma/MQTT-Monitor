@@ -231,7 +231,7 @@ impl Workspace {
             .flex_col()
             .min_h_0()
             .child(
-                window_toolbar(theme, window)
+                window_toolbar(theme)
                     .gap_2()
                     .child(
                         Button::new("dashboard-back")
@@ -339,8 +339,20 @@ impl Workspace {
                                 .w(px(530.0))
                                 .max_w(gpui::relative(0.94))
                                 .max_h(gpui::relative(0.96))
-                                .overflow_y_scroll()
-                                .child(self.editor_view(theme, cx)),
+                                .flex()
+                                .flex_col()
+                                .rounded(px(11.0))
+                                .bg(theme.background)
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .id("dashboard-chart-editor-scroll")
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .p_4()
+                                        .child(self.editor_view(theme, cx)),
+                                )
+                                .child(self.editor_footer(theme, 16.0, cx)),
                         ),
                 )
             })

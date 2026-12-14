@@ -1,15 +1,17 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mqtt_monitor::{
-    BrokerProfile, BrowserOptions, ConnectionState, HistoryPreview, LiveTopicRow, MessageDetail,
+    BrokerConnection, BrowserOptions, ConnectionState, HistoryPreview, LiveTopicRow, MessageDetail,
     MonitorSession, MonitorSnapshot, OutlineRequest, TopicBrowser, TopicMessageStats,
     TopicOutlineRow, TopicWindow,
 };
 
 use crate::preferences::{Scope, WordMatch};
+
+pub(crate) const RATE_HISTORY_DURATION: Duration = Duration::from_secs(30);
 
 pub struct Monitor {
     pub snapshot: Option<MonitorSnapshot>,
@@ -28,6 +30,7 @@ pub struct Monitor {
     presented_range: Option<Range<u32>>,
     browser: Arc<Mutex<TopicBrowser>>,
     pub rate: u64,
+    rate_history: VecDeque<(Instant, u64)>,
     pub session: Option<Arc<MonitorSession>>,
     expansion: Expansion,
     filtered_expansion: Expansion,
@@ -138,6 +141,7 @@ impl Monitor {
             presented_range: None,
             browser: Arc::new(Mutex::new(TopicBrowser::default())),
             rate: 0,
+            rate_history: VecDeque::new(),
             session: None,
             expansion: Expansion::default(),
             filtered_expansion: Expansion::new(true),
@@ -148,16 +152,11 @@ impl Monitor {
     }
 
     pub fn connection(&self) -> ConnectionState {
-        self.snapshot.as_ref().map_or_else(
-            || {
-                if self.session.is_some() {
-                    ConnectionState::Connecting
-                } else {
-                    ConnectionState::Disconnected
-                }
-            },
-            |view| view.connection,
-        )
+        self.session
+            .as_ref()
+            .map_or(ConnectionState::Disconnected, |session| {
+                session.connection_state()
+            })
     }
 
     pub fn active(&self) -> bool {
@@ -170,8 +169,8 @@ impl Monitor {
         )
     }
 
-    pub fn connect(&mut self, profile: BrokerProfile) -> anyhow::Result<()> {
-        let session = MonitorSession::connect(profile)?;
+    pub fn connect(&mut self, profile: BrokerConnection) -> anyhow::Result<()> {
+        let session = MonitorSession::connect_with(profile)?;
         self.reset_session();
         self.session = Some(session);
         Ok(())
@@ -236,6 +235,7 @@ impl Monitor {
         self.live_rows.clear();
         self.last_sample = None;
         self.rate = 0;
+        self.rate_history.clear();
     }
 
     pub fn restart_outline(&mut self) {
@@ -252,18 +252,6 @@ impl Monitor {
     #[cfg(feature = "capacity-probe")]
     pub(crate) fn outline_is_current(&self) -> bool {
         self.presented_epoch == Some(self.outline_epoch)
-    }
-
-    pub fn live_metrics_for_selection(&self) -> Option<&LiveTopicRow> {
-        let id = self.selected?;
-        self.live_rows.iter().find(|row| row.id == id)
-    }
-
-    pub fn activity_visible(&self, now: u64) -> bool {
-        self.live_rows.iter().any(|row| {
-            row.activity_ms != 0
-                && now.saturating_sub(row.activity_ms) < crate::topic_tree::ACTIVITY_MS
-        })
     }
 
     pub fn request(
@@ -367,27 +355,36 @@ impl Monitor {
                 changed = true;
             }
         }
-        self.update_rate() || changed
+        let received = self.snapshot.as_ref().map(|view| view.received);
+        received.is_some_and(|received| self.update_rate(received, Instant::now())) || changed
     }
 
-    fn update_rate(&mut self) -> bool {
-        let Some(received) = self.snapshot.as_ref().map(|view| view.received) else {
-            return false;
-        };
-        let now = Instant::now();
+    pub(crate) fn rate_history(&self) -> impl Iterator<Item = (Instant, u64)> + '_ {
+        self.rate_history.iter().copied()
+    }
+
+    fn update_rate(&mut self, received: u64, now: Instant) -> bool {
         let Some((last, count)) = self.last_sample else {
             self.last_sample = Some((now, received));
             return false;
         };
-        let elapsed = now.duration_since(last).as_secs_f64();
-        if elapsed < 1.0 {
+        let elapsed = now.duration_since(last);
+        if elapsed < Duration::from_secs(1) {
             return false;
         }
-        let rate = (received.saturating_sub(count) as f64 / elapsed).round() as u64;
-        let changed = self.rate != rate;
+        let rate = (received.saturating_sub(count) as f64 / elapsed.as_secs_f64()).round() as u64;
+        let was_active = self.rate_history.iter().any(|&(_, sample)| sample != 0);
+        while self
+            .rate_history
+            .front()
+            .is_some_and(|&(time, _)| now.duration_since(time) > RATE_HISTORY_DURATION)
+        {
+            self.rate_history.pop_front();
+        }
+        self.rate_history.push_back((now, rate));
         self.rate = rate;
         self.last_sample = Some((now, received));
-        changed
+        was_active || rate != 0
     }
 }
 
@@ -439,5 +436,134 @@ pub fn state_name(state: ConnectionState) -> &'static str {
         ConnectionState::Retrying => "Reconnecting",
         ConnectionState::Disconnected => "Disconnected",
         ConnectionState::Failed => "Connection failed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires Mosquitto on 127.0.0.1:1884"]
+    fn history_catches_up_after_no_ui_reads_while_messages_arrive() {
+        use mqtt_monitor::{BrokerConnection, Protocol, QoS, Subscription};
+
+        let prefix = format!("mqtt-monitor-background-history/{}", std::process::id());
+        let topic = format!("{prefix}/value");
+        let mut monitor = Monitor::new(Scope::Topic, WordMatch::Any);
+        monitor
+            .connect(BrokerConnection {
+                host: "127.0.0.1".into(),
+                port: 1884,
+                protocol: Protocol::Mqtt5,
+                client_id: None,
+                random_client_id_suffix: true,
+                username: None,
+                password: None,
+                tls: None,
+                subscriptions: vec![Subscription {
+                    filter: format!("{prefix}/#"),
+                    qos: QoS::AtLeastOnce,
+                    history_limit: Some(10),
+                }],
+            })
+            .unwrap();
+        let session = monitor.session.as_ref().unwrap().clone();
+        let wait_until = |condition: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !condition() {
+                assert!(Instant::now() < deadline, "timed out waiting for broker");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait_until(&|| session.connection_state() == ConnectionState::Connected);
+        for index in 0..5 {
+            session
+                .publish(
+                    topic.clone(),
+                    format!("message-{index}").into_bytes(),
+                    QoS::AtLeastOnce,
+                    false,
+                )
+                .unwrap();
+        }
+        wait_until(&|| {
+            session
+                .snapshot(mqtt_monitor::OutlineRequest {
+                    query: String::new(),
+                    expanded: vec![],
+                    offset: 0,
+                    limit: 1,
+                    since_revision: None,
+                })
+                .is_some_and(|snapshot| snapshot.received == 5)
+        });
+
+        monitor.set_expanded(true);
+        let first = monitor.request(true, 0..100, 10).unwrap().fetch();
+        assert!(monitor.apply(first));
+        let id = monitor
+            .outline
+            .iter()
+            .find(|row| row.label.as_ref() == "value")
+            .unwrap()
+            .id;
+        monitor.select(Some(id));
+        let selected = monitor.request(true, 0..100, 10).unwrap().fetch();
+        assert!(monitor.apply(selected));
+        assert_eq!(monitor.history.as_ref().unwrap().entries.len(), 5);
+
+        for index in 5..7 {
+            session
+                .publish(
+                    topic.clone(),
+                    format!("message-{index}").into_bytes(),
+                    QoS::AtLeastOnce,
+                    false,
+                )
+                .unwrap();
+        }
+        wait_until(&|| {
+            session
+                .snapshot(mqtt_monitor::OutlineRequest {
+                    query: String::new(),
+                    expanded: vec![],
+                    offset: 0,
+                    limit: 1,
+                    since_revision: None,
+                })
+                .is_some_and(|snapshot| snapshot.received == 7)
+        });
+        let refreshed = monitor.request(true, 0..100, 10).unwrap().fetch();
+        assert!(monitor.apply(refreshed));
+        assert_eq!(monitor.history.as_ref().unwrap().entries.len(), 7);
+        monitor.disconnect();
+    }
+
+    #[test]
+    fn rate_trend_records_equal_samples_and_expires_old_traffic() {
+        let start = Instant::now();
+        let mut monitor = Monitor::new(Scope::Topic, WordMatch::All);
+        assert!(!monitor.update_rate(0, start));
+        assert!(!monitor.update_rate(3, start + Duration::from_millis(500)));
+        assert!(monitor.update_rate(6, start + Duration::from_secs(1)));
+        assert!(monitor.update_rate(12, start + Duration::from_secs(2)));
+        assert_eq!(
+            monitor
+                .rate_history()
+                .map(|(_, rate)| rate)
+                .collect::<Vec<_>>(),
+            [6, 6]
+        );
+
+        assert!(monitor.update_rate(12, start + Duration::from_secs(33)));
+        assert_eq!(
+            monitor
+                .rate_history()
+                .map(|(_, rate)| rate)
+                .collect::<Vec<_>>(),
+            [0]
+        );
+        assert!(!monitor.update_rate(12, start + Duration::from_secs(34)));
     }
 }
