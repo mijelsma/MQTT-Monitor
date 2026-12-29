@@ -205,6 +205,8 @@ impl Workspace {
         let id = entry.id;
         let selected = self.tree_cursor == Some(id);
         let row_height = self.topic_row_height();
+        let item_height = px(row_height - 2.0 * ROW_INSET_Y);
+        let radius = px(6.0);
         let accent = Hsla::from(theme.accent);
         let indent = (entry.depth as f32 * 18.0).min((width - 195.0).max(0.0));
         let preview = live
@@ -215,13 +217,20 @@ impl Workspace {
             .accessibility_label(entry.label.clone())
             .selected(selected && self.preferences.highlight_selection)
             .w_full()
-            .h(px(row_height - 2.0 * ROW_INSET_Y))
+            .h(item_height)
             .p_0()
-            .rounded(px(6.0))
+            .rounded(radius)
             .overflow_hidden()
             .cursor_pointer()
             .when(pulse > 0.0, |row| {
-                row.child(div().absolute().inset_0().bg(accent.opacity(pulse)))
+                row.child(
+                    div()
+                        .debug_selector(|| format!("mqtt-topic-pulse-{id}"))
+                        .absolute()
+                        .inset_0()
+                        .rounded(radius)
+                        .bg(accent.opacity(pulse)),
+                )
             })
             .when(selected, |row| {
                 row.child(
@@ -236,8 +245,11 @@ impl Workspace {
                 )
             })
             .child(
+                // ListItem sizes the pulse's parent to its content, which otherwise
+                // only spans the text line even when the row is taller.
                 div()
                     .w_full()
+                    .h(item_height)
                     .pl(px(8.0 + indent))
                     .pr(px(8.0))
                     .flex()
@@ -481,6 +493,66 @@ fn activity_opacity(timestamp: u64, now: u64, duration_ms: u64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn activity_fills_the_row_on_the_first_frame_after_density_changes(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::preferences::{Preferences, StartupConnection};
+        use gpui_kit::{AppContext, Entity, Render};
+
+        // Hold the pulse at its peak so the test is independent of the wall clock.
+        struct ActiveRow(Entity<Workspace>);
+        impl Render for ActiveRow {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.0.update(cx, |view, cx| {
+                    let theme = Palette::new(
+                        true,
+                        view.preferences.accent_color,
+                        view.preferences.theme_preset,
+                    );
+                    div().w(px(360.)).line_height(px(19.)).child(view.topic_row(
+                        0,
+                        theme,
+                        360.,
+                        ACTIVITY_PEAK,
+                        0.,
+                        cx,
+                    ))
+                })
+            }
+        }
+
+        cx.update(gpui_kit::init);
+        let (row, cx) = cx.add_window_view(|window, cx| {
+            ActiveRow(cx.new(|cx| {
+                let preferences = Preferences {
+                    startup_connection: StartupConnection::Disconnected,
+                    ..Default::default()
+                };
+                let mut view = Workspace::from_preferences(window, cx, None, preferences, None);
+                view.monitor.outline = std::sync::Arc::from([TopicOutlineRow {
+                    id: 1,
+                    depth: 0,
+                    label: "logs".into(),
+                    expanded: false,
+                    has_children: false,
+                }]);
+                view
+            }))
+        });
+        for compact in [false, true, false] {
+            row.update(cx, |row, cx| {
+                row.0
+                    .update(cx, |view, _| view.preferences.compact_rows = compact);
+                cx.notify();
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let bounds = cx.debug_bounds("mqtt-topic-row-1").unwrap();
+            let pulse = cx.debug_bounds("mqtt-topic-pulse-1").unwrap();
+            assert_eq!(pulse, bounds, "compact = {compact}");
+        }
+    }
 
     #[test]
     fn disclosure_reverses_without_jumping_to_an_endpoint() {
