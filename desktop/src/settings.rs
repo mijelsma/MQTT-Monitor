@@ -2,17 +2,19 @@ mod broker;
 
 use anyhow::{Result, ensure};
 use broker::BrokerEditor;
-use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, ScrollHandle, SharedString,
-    Window, div, prelude::*, px, rgb,
-};
-use gpui_component::{
-    Disableable, IconName, PixelsExt, Selectable, Sizable,
-    button::{Button, ButtonCustomVariant, ButtonVariants},
+use gpui_kit::component::{
+    Disableable, IconName, Selectable, Sizable, WindowExt,
+    button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
     input::{Input, InputState},
+    label::Label,
     scroll::ScrollableElement,
+    sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
     slider::Slider,
     switch::Switch,
+};
+use gpui_kit::{
+    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, ScrollHandle, SharedString,
+    Window, div, prelude::*, px, rgb,
 };
 
 use crate::icons::MonitorIcon;
@@ -22,7 +24,7 @@ use crate::preferences::{
     Appearance, ChartSource, ChartStyle, Preferences, Scope, StartupConnection, ThemePreset,
     TopicPulse, WordMatch,
 };
-use crate::theme::{Palette, contrast_foreground};
+use crate::theme::{Palette, contrast_foreground, selection_button};
 use crate::workspace::{Page, Workspace};
 use crate::workspace_view::window_drag_area;
 
@@ -178,70 +180,46 @@ impl Workspace {
             .value()
             .trim()
             .to_ascii_lowercase();
-        let sidebar = div()
+        let groups = SettingsSection::GROUPS
+            .into_iter()
+            .filter_map(|(label, sections)| {
+                let items = sections
+                    .iter()
+                    .copied()
+                    .filter(|section| section.matches(&query))
+                    .map(|section| {
+                        SidebarMenuItem::new(section.title())
+                            .id(("settings-section", section as usize))
+                            .icon(section.icon())
+                            .active(section == self.section)
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.select_settings_section(section, window, cx);
+                            }))
+                    })
+                    .collect::<Vec<_>>();
+                (!items.is_empty())
+                    .then(|| SidebarGroup::new(label).child(SidebarMenu::new().children(items)))
+            });
+        let sidebar = Sidebar::new("settings-sidebar")
+            .collapsible(false)
             .w(px(if compact { 168.0 } else { 216.0 }))
-            .flex_shrink_0()
-            .h_full()
             .bg(theme.pane)
-            .border_r_1()
             .border_color(theme.border)
-            .flex()
-            .flex_col()
-            .p(px(if compact { 9.0 } else { 14.0 }))
-            .pt_4()
-            .gap_3()
-            .child(
+            .header(
                 Input::new(&self.settings_search)
                     .small()
                     .cleanable(true)
                     .prefix(theme.icon(IconName::Search, theme.muted)),
             )
-            .child(
-                div()
-                    .id("settings-navigation")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .pb_2()
-                    .children(SettingsSection::GROUPS.into_iter().filter_map(
-                        |(label, sections)| {
-                            let mut visible = sections
-                                .iter()
-                                .copied()
-                                .filter(|section| section.matches(&query))
-                                .peekable();
-                            if visible.peek().is_none() {
-                                return None;
-                            }
-                            Some(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(3.0))
-                                    .pb_4()
-                                    .child(
-                                        div()
-                                            .px_2()
-                                            .pb_1()
-                                            .text_size(px(11.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(theme.muted)
-                                            .child(label),
-                                    )
-                                    .children(
-                                        visible
-                                            .map(|section| self.settings_link(section, theme, cx)),
-                                    ),
-                            )
-                        },
-                    )),
-            );
+            .children(groups);
         let padding = if compact { 17.0 } else { 24.0 };
         let panel = if self.section.matches(&query) {
             div()
+                .flex()
+                .flex_col()
+                .gap_4()
                 .when(self.editor.is_none(), |panel| {
-                    panel.child(self.settings_heading(
-                        self.section.icon(),
+                    panel.child(Self::settings_heading(
                         self.section.title(),
                         self.section.description(),
                         theme,
@@ -256,8 +234,10 @@ impl Workspace {
                 .filter(|section| section.matches(&query))
                 .collect::<Vec<_>>();
             div()
-                .child(self.settings_heading(
-                    IconName::Search,
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(Self::settings_heading(
                     if results.is_empty() {
                         "No matching settings"
                     } else {
@@ -363,12 +343,23 @@ impl Workspace {
             .justify_start()
             .cursor_pointer()
             .rounded(px(7.0))
+            .border_1()
+            .border_color(if active {
+                Hsla::from(theme.accent).opacity(0.30)
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .bg(if active {
+                theme.selected
+            } else {
+                theme.background
+            })
             .custom(
                 ButtonCustomVariant::new(cx)
                     .color(if active {
                         theme.selected.into()
                     } else {
-                        gpui::transparent_black()
+                        gpui_kit::transparent_black()
                     })
                     .hover(if active {
                         theme.selected.into()
@@ -376,12 +367,7 @@ impl Workspace {
                         theme.control.into()
                     })
                     .active(theme.selected.into())
-                    .foreground(theme.primary.into())
-                    .border(if active {
-                        Hsla::from(theme.accent).opacity(0.30)
-                    } else {
-                        gpui::transparent_black()
-                    }),
+                    .foreground(theme.primary.into()),
             )
             .child(
                 div()
@@ -417,51 +403,31 @@ impl Workspace {
     }
 
     fn settings_heading(
-        &self,
-        icon: IconName,
         title: &'static str,
         description: &'static str,
         theme: Palette,
-    ) -> gpui::Div {
+    ) -> gpui_kit::Div {
         div()
             .flex()
-            .items_center()
-            .gap_3()
-            .pb_5()
-            .mb_4()
+            .flex_col()
+            .gap_1()
+            .pb_4()
             .border_b_1()
             .border_color(theme.border)
             .child(
                 div()
-                    .size(px(43.0))
-                    .flex_shrink_0()
-                    .rounded(px(10.0))
-                    .bg(theme.selected)
-                    .border_1()
-                    .border_color(Hsla::from(theme.accent).opacity(0.28))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(theme.icon(icon, theme.accent).size(px(20.0))),
+                    .text_size(px(24.0))
+                    .line_height(px(30.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.primary)
+                    .child(title),
             )
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(px(23.0))
-                            .line_height(px(27.0))
-                            .font_weight(FontWeight::BOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(theme.secondary)
-                            .child(description),
-                    ),
+                    .text_size(px(13.0))
+                    .line_height(px(19.0))
+                    .text_color(theme.secondary)
+                    .child(description),
             )
     }
 
@@ -536,79 +502,101 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .px_3()
-                        .py_3()
+                        .pr_3()
                         .when(position > 0, |row| {
                             row.border_t_1().border_color(theme.border)
                         })
                         .child(
-                            div()
-                                .size(px(31.0))
-                                .rounded(px(7.0))
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(Hsla::from(theme.accent).opacity(0.14))
-                                .child(theme.icon(IconName::Inbox, theme.accent).size(px(16.0))),
-                        )
-                        .child(
-                            div()
-                                .id(("broker-edit", index))
+                            theme
+                                .edit_target(
+                                    ("broker-profile", index),
+                                    format!("Edit {}", broker.name),
+                                )
+                                .debug_selector(|| format!("mqtt-broker-profile-{index}"))
                                 .flex_1()
                                 .min_w_0()
-                                .cursor_pointer()
+                                .justify_start()
+                                .gap_2()
+                                .px_3()
+                                .py_3()
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     view.edit_broker(Some(index), None, window, cx)
                                 }))
                                 .child(
                                     div()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .truncate()
-                                        .child(broker.name.clone()),
+                                        .size(px(31.0))
+                                        .rounded(px(7.0))
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .bg(Hsla::from(theme.accent).opacity(0.14))
+                                        .child(
+                                            theme
+                                                .icon(IconName::Inbox, theme.accent)
+                                                .size(px(16.0)),
+                                        ),
                                 )
                                 .child(
                                     div()
+                                        .flex_1()
+                                        .min_w_0()
                                         .flex()
-                                        .items_center()
+                                        .flex_col()
                                         .gap_1()
-                                        .text_size(px(11.0))
-                                        .text_color(theme.secondary)
                                         .child(
                                             div()
-                                                .size(px(6.0))
-                                                .flex_shrink_0()
-                                                .rounded_full()
-                                                .bg(status_color),
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .truncate()
+                                                .child(broker.name.clone()),
                                         )
-                                        .child(div().flex_shrink_0().child(connection))
-                                        .child(div().min_w_0().truncate().child(format!(
-                                            "· {} · {} · {subscriptions} {}",
-                                            broker.endpoint(),
-                                            if broker.mqtt5 { "MQTT 5" } else { "MQTT 3.1.1" },
-                                            if subscriptions == 1 {
-                                                "filter"
-                                            } else {
-                                                "filters"
-                                            },
-                                        ))),
-                                ),
-                        )
-                        .child(if active {
-                            theme.badge("Viewing", theme.accent).into_any_element()
-                        } else {
-                            Button::new(("use-broker", index))
-                                .small()
-                                .ghost()
-                                .icon(IconName::ArrowRight)
-                                .tooltip("View this broker's topics")
-                                .text_color(theme.accent)
-                                .on_click(
-                                    cx.listener(move |view, _, _, cx| {
-                                        view.choose_broker(index, cx)
-                                    }),
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .text_size(px(11.0))
+                                                .text_color(theme.secondary)
+                                                .child(
+                                                    div()
+                                                        .size(px(6.0))
+                                                        .flex_shrink_0()
+                                                        .rounded_full()
+                                                        .bg(status_color),
+                                                )
+                                                .child(div().flex_shrink_0().child(connection))
+                                                .child(div().min_w_0().truncate().child(format!(
+                                                    "· {} · {} · {subscriptions} {}",
+                                                    broker.endpoint(),
+                                                    if broker.mqtt5 {
+                                                        "MQTT 5"
+                                                    } else {
+                                                        "MQTT 3.1.1"
+                                                    },
+                                                    if subscriptions == 1 {
+                                                        "filter"
+                                                    } else {
+                                                        "filters"
+                                                    },
+                                                ))),
+                                        ),
                                 )
-                                .into_any_element()
+                                .when(active, |target| {
+                                    target.child(theme.badge("Viewing", theme.accent))
+                                }),
+                        )
+                        .when(!active, |row| {
+                            row.child(
+                                Button::new(("use-broker", index))
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::ArrowRight)
+                                    .tooltip("View this broker's topics")
+                                    .text_color(theme.accent)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.choose_broker(index, cx)
+                                    })),
+                            )
                         })
                         .child(
                             div()
@@ -645,16 +633,6 @@ impl Workspace {
                                 })),
                         )
                         .child(
-                            Button::new(("open-broker", index))
-                                .small()
-                                .ghost()
-                                .icon(IconName::Settings2)
-                                .tooltip("Edit broker settings")
-                                .on_click(cx.listener(move |view, _, window, cx| {
-                                    view.edit_broker(Some(index), None, window, cx)
-                                })),
-                        )
-                        .child(
                             Button::new(("duplicate-broker", index))
                                 .small()
                                 .ghost()
@@ -665,15 +643,32 @@ impl Workspace {
                                 })),
                         )
                         .child(
-                            Button::new(("delete-broker", index))
-                                .small()
-                                .ghost()
-                                .icon(IconName::Delete)
-                                .tooltip("Delete broker")
+                            theme
+                                .delete_button(("delete-broker", index), "Delete broker")
+                                .when(self.preferences.brokers.len() == 1, |button| {
+                                    button.text_color(theme.muted)
+                                })
                                 .disabled(self.preferences.brokers.len() == 1)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.confirm_delete_broker = Some(index);
-                                    cx.notify();
+                                .on_click(cx.listener(move |_, _, window, cx| {
+                                    let workspace = cx.entity().downgrade();
+                                    window.open_alert_dialog(cx, move |dialog, _, _| {
+                                        let workspace = workspace.clone();
+                                        dialog
+                                            .confirm()
+                                            .title("Delete this broker profile?")
+                                            .ok_text("Delete")
+                                            .ok_variant(ButtonVariant::Danger)
+                                            .on_ok(move |_, _, cx| {
+                                                let _ = workspace.update(cx, |view, cx| {
+                                                    if let Err(error) =
+                                                        view.remove_broker(index, cx)
+                                                    {
+                                                        view.report(error.to_string(), true, cx);
+                                                    }
+                                                });
+                                                true
+                                            })
+                                    });
                                 })),
                         );
                     elements.push(row.into_any_element());
@@ -702,44 +697,6 @@ impl Workspace {
                     ),
             )
             .child(theme.surface().children(brokers))
-            .when_some(self.confirm_delete_broker, |pane, index| {
-                pane.child(self.delete_broker_confirmation(index, theme, cx))
-            })
-            .into_any_element()
-    }
-
-    fn delete_broker_confirmation(
-        &self,
-        index: usize,
-        theme: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        theme
-            .surface()
-            .p_3()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(div().flex_1().child("Delete this broker profile?"))
-            .child(
-                Button::new("cancel-broker-delete")
-                    .ghost()
-                    .label("Cancel")
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.confirm_delete_broker = None;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("confirm-broker-delete")
-                    .danger()
-                    .label("Delete")
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Err(error) = view.remove_broker(index, cx) {
-                            view.report(error.to_string(), true, cx);
-                        }
-                    })),
-            )
             .into_any_element()
     }
 
@@ -800,21 +757,20 @@ impl Workspace {
                                     .flex_col()
                                     .map(|mut button| {
                                         button.style().align_items =
-                                            Some(gpui::AlignItems::Stretch);
+                                            Some(gpui_kit::AlignItems::Stretch);
                                         button
                                     })
                                     .cursor_pointer()
                                     .rounded(px(9.0))
+                                    .border_1()
+                                    .border_color(if active { theme.accent } else { theme.border })
+                                    .bg(theme.surface)
                                     .custom(
                                         ButtonCustomVariant::new(cx)
                                             .color(theme.surface.into())
                                             .hover(theme.control.into())
                                             .active(theme.selected.into())
-                                            .foreground(theme.primary.into())
-                                            .border(
-                                                if active { theme.accent } else { theme.border }
-                                                    .into(),
-                                            ),
+                                            .foreground(theme.primary.into()),
                                     )
                                     .child(
                                         div()
@@ -860,27 +816,23 @@ impl Workspace {
                         theme,
                         "Theme mode",
                         "Follow your system or choose light or dark.",
-                        div().flex().gap_1().children(modes.into_iter().map(
-                            |(mode, label, icon)| {
-                                appearance_choice(
-                                    ("appearance-choice", mode as usize),
-                                    label,
-                                    self.preferences.appearance == mode,
-                                    theme,
-                                    cx,
-                                )
-                                .small()
-                                .icon(icon)
-                                .label(label)
-                                .on_click(cx.listener(
-                                    move |view, _, window, cx| {
-                                        view.preferences.appearance = mode;
-                                        view.update_theme(window, cx);
-                                        view.save(cx);
-                                    },
-                                ))
-                            },
-                        )),
+                        choice_group(modes.map(|(mode, label, icon)| {
+                            appearance_choice(
+                                ("appearance-choice", mode as usize),
+                                label,
+                                self.preferences.appearance == mode,
+                                theme,
+                                cx,
+                            )
+                            .icon(icon)
+                            .on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    view.preferences.appearance = mode;
+                                    view.update_theme(window, cx);
+                                    view.save(cx);
+                                },
+                            ))
+                        })),
                     ))
                     .child(setting_row(
                         theme,
@@ -901,17 +853,19 @@ impl Workspace {
                                     .flex_shrink_0()
                                     .rounded(px(6.0))
                                     .tooltip(name)
+                                    .border_1()
+                                    .border_color(if active {
+                                        Hsla::from(theme.primary)
+                                    } else {
+                                        gpui_kit::transparent_black()
+                                    })
+                                    .bg(color)
                                     .custom(
                                         ButtonCustomVariant::new(cx)
                                             .color(color.into())
                                             .hover(Hsla::from(color).opacity(0.75))
                                             .active(color.into())
-                                            .foreground(contrast_foreground(color).into())
-                                            .border(if active {
-                                                theme.primary.into()
-                                            } else {
-                                                gpui::transparent_black()
-                                            }),
+                                            .foreground(contrast_foreground(color).into()),
                                     )
                                     .when(active, |button| button.icon(IconName::Check))
                                     .on_click(cx.listener(move |view, _, window, cx| {
@@ -964,8 +918,19 @@ impl Workspace {
                                                 .flex_col()
                                                 .map(|mut button| {
                                                     button.style().align_items =
-                                                        Some(gpui::AlignItems::Stretch);
+                                                        Some(gpui_kit::AlignItems::Stretch);
                                                     button
+                                                })
+                                                .border_1()
+                                                .border_color(if active {
+                                                    theme.accent
+                                                } else {
+                                                    theme.border
+                                                })
+                                                .bg(if active {
+                                                    theme.selected
+                                                } else {
+                                                    theme.input
                                                 })
                                                 .custom(
                                                     ButtonCustomVariant::new(cx)
@@ -976,12 +941,7 @@ impl Workspace {
                                                         })
                                                         .hover(theme.control.into())
                                                         .active(theme.selected.into())
-                                                        .foreground(theme.primary.into())
-                                                        .border(if active {
-                                                            theme.accent.into()
-                                                        } else {
-                                                            theme.border.into()
-                                                        }),
+                                                        .foreground(theme.primary.into()),
                                                 )
                                                 .child(
                                                     div()
@@ -1035,27 +995,23 @@ impl Workspace {
                         theme,
                         "Default broker protocol",
                         "Used when you add a new broker profile.",
-                        div().flex().gap_1().children(
-                            [(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].into_iter().map(
-                                |(mqtt5, label)| {
-                                    appearance_choice(
-                                        ("default-protocol", usize::from(mqtt5)),
-                                        label,
-                                        self.preferences.default_mqtt5 == mqtt5,
-                                        theme,
-                                        cx,
-                                    )
-                                    .small()
-                                    .label(label)
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.preferences.default_mqtt5 = mqtt5;
-                                            view.save(cx);
-                                        },
-                                    ))
-                                },
-                            ),
-                        ),
+                        choice_group([(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].map(
+                            |(mqtt5, label)| {
+                                appearance_choice(
+                                    ("default-protocol", usize::from(mqtt5)),
+                                    label,
+                                    self.preferences.default_mqtt5 == mqtt5,
+                                    theme,
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.preferences.default_mqtt5 = mqtt5;
+                                        view.save(cx);
+                                    },
+                                ))
+                            },
+                        )),
                     )),
             )
             .child(section_title(theme, "Motion"))
@@ -1102,28 +1058,24 @@ impl Workspace {
                         theme,
                         "Display density",
                         "Choose how much space each topic row uses.",
-                        div().flex().gap_1().children(
-                            [(false, "Comfortable"), (true, "Compact")].into_iter().map(
-                                |(compact, label)| {
-                                    appearance_choice(
-                                        ("density", usize::from(compact)),
-                                        label,
-                                        self.preferences.compact_rows == compact,
-                                        theme,
-                                        cx,
-                                    )
-                                    .small()
-                                    .label(label)
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.preferences.compact_rows = compact;
-                                            view.reset_topic_scroll();
-                                            view.save(cx);
-                                        },
-                                    ))
-                                },
-                            ),
-                        ),
+                        choice_group([(false, "Comfortable"), (true, "Compact")].map(
+                            |(compact, label)| {
+                                appearance_choice(
+                                    ("density", usize::from(compact)),
+                                    label,
+                                    self.preferences.compact_rows == compact,
+                                    theme,
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.preferences.compact_rows = compact;
+                                        view.reset_topic_scroll();
+                                        view.save(cx);
+                                    },
+                                ))
+                            },
+                        )),
                     ))
                     .child(Self::toggle(
                         theme,
@@ -1171,13 +1123,12 @@ impl Workspace {
                             theme,
                             "Pulse duration",
                             "How long the activity highlight takes to fade.",
-                            div().flex().gap_1().children(
+                            choice_group(
                                 [
                                     (TopicPulse::Brief, "0.25 s"),
                                     (TopicPulse::Standard, "0.5 s"),
                                     (TopicPulse::Extended, "1 s"),
                                 ]
-                                .into_iter()
                                 .map(|(pulse, label)| {
                                     appearance_choice(
                                         ("topic-pulse", pulse as usize),
@@ -1186,8 +1137,6 @@ impl Workspace {
                                         theme,
                                         cx,
                                     )
-                                    .small()
-                                    .label(label)
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
                                             view.preferences.topic_pulse = pulse;
@@ -1216,28 +1165,22 @@ impl Workspace {
                         theme,
                         "Default payload view",
                         "Choose the format the inspector starts in.",
-                        div().flex().gap_1().children(
-                            [(false, "Text"), (true, "Bytes")]
-                                .into_iter()
-                                .map(|(bytes, label)| {
-                                    appearance_choice(
-                                        ("default-payload", usize::from(bytes)),
-                                        label,
-                                        self.preferences.default_payload_bytes == bytes,
-                                        theme,
-                                        cx,
-                                    )
-                                    .small()
-                                    .label(label)
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.preferences.default_payload_bytes = bytes;
-                                            view.payload_bytes = bytes;
-                                            view.save(cx);
-                                        },
-                                    ))
-                                }),
-                        ),
+                        choice_group([(false, "Text"), (true, "Bytes")].map(|(bytes, label)| {
+                            appearance_choice(
+                                ("default-payload", usize::from(bytes)),
+                                label,
+                                self.preferences.default_payload_bytes == bytes,
+                                theme,
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.preferences.default_payload_bytes = bytes;
+                                    view.payload_bytes = bytes;
+                                    view.save(cx);
+                                },
+                            ))
+                        })),
                     ))
                     .child(Self::toggle(
                         theme,
@@ -1260,8 +1203,14 @@ impl Workspace {
                         Switch::new("remember-panels")
                             .checked(remember)
                             .on_click(cx.listener(|view, checked: &bool, _, cx| {
-                                view.preferences.last_panels = checked
-                                    .then(|| Panel::ALL.map(|panel| view.panels.is_open(panel)));
+                                view.preferences.last_panels = checked.then(|| {
+                                    let mut panels = [false; 4];
+                                    for panel in Panel::ALL {
+                                        panels[panel.preference_index()] =
+                                            view.panels.is_open(panel);
+                                    }
+                                    panels
+                                });
                                 view.save(cx);
                             })),
                     ))
@@ -1272,8 +1221,10 @@ impl Workspace {
                                 ("default-panel", panel.index()),
                                 panel.name(),
                                 "Start with this panel expanded.",
-                                self.preferences.default_panels[panel.index()],
-                                move |prefs, checked| prefs.default_panels[panel.index()] = checked,
+                                self.preferences.default_panels[panel.preference_index()],
+                                move |prefs, checked| {
+                                    prefs.default_panels[panel.preference_index()] = checked;
+                                },
                                 cx,
                             )
                         }))
@@ -1362,49 +1313,49 @@ impl Workspace {
             .child(
                 theme
                     .surface()
-                    .child(setting_row(
-                        theme,
-                        "Scope",
-                        "Where a search looks for matches.",
-                        div()
-                            .flex()
-                            .gap_1()
-                            .children(Scope::ALL.into_iter().enumerate().map(|(index, scope)| {
-                                Button::new(("default-scope", index))
-                                    .small()
-                                    .outline()
-                                    .label(scope.name())
-                                    .selected(self.preferences.default_scope == scope)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .child(
+                        setting_row(
+                            theme,
+                            "Scope",
+                            "Where a search looks for matches.",
+                            choice_group(Scope::ALL.map(|scope| {
+                                selection_button(
+                                    ("default-scope", scope as usize),
+                                    scope.name(),
+                                    self.preferences.default_scope == scope,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
                                         view.preferences.default_scope = scope;
                                         view.monitor.scope = scope;
                                         view.reset_topic_search();
                                         view.save(cx);
-                                    }))
+                                    },
+                                ))
                             })),
-                    ))
+                        )
+                        .flex_col()
+                        .items_start(),
+                    )
                     .child(setting_row(
                         theme,
                         "Match",
                         "How multiple search words are combined.",
-                        div().flex().gap_1().children(
-                            [WordMatch::All, WordMatch::Any]
-                                .into_iter()
-                                .enumerate()
-                                .map(|(index, words)| {
-                                    Button::new(("default-match", index))
-                                        .small()
-                                        .outline()
-                                        .label(words.name())
-                                        .selected(self.preferences.default_match == words)
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.preferences.default_match = words;
-                                            view.monitor.words = words;
-                                            view.reset_topic_search();
-                                            view.save(cx);
-                                        }))
-                                }),
-                        ),
+                        choice_group([WordMatch::All, WordMatch::Any].map(|words| {
+                            selection_button(
+                                ("default-match", words as usize),
+                                words.name(),
+                                self.preferences.default_match == words,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.preferences.default_match = words;
+                                    view.monitor.words = words;
+                                    view.reset_topic_search();
+                                    view.save(cx);
+                                },
+                            ))
+                        })),
                     )),
             )
             .into_any_element()
@@ -1420,17 +1371,17 @@ impl Workspace {
                 theme,
                 "Default publish QoS",
                 "Set the initial quality of service for new drafts.",
-                div().flex().gap_1().children((0_u8..=2).map(|qos| {
-                    Button::new(("default-qos", usize::from(qos)))
-                        .small()
-                        .outline()
-                        .label(qos.to_string())
-                        .selected(self.preferences.default_publish_qos == qos)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.preferences.default_publish_qos = qos;
-                            view.publish_qos = qos;
-                            view.save(cx);
-                        }))
+                choice_group([0_u8, 1, 2].map(|qos| {
+                    selection_button(
+                        ("default-qos", usize::from(qos)),
+                        qos.to_string(),
+                        self.preferences.default_publish_qos == qos,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.preferences.default_publish_qos = qos;
+                        view.publish_qos = qos;
+                        view.save(cx);
+                    }))
                 })),
             )))
             .child(section_title(theme, "Shortcuts"))
@@ -1496,7 +1447,7 @@ impl Workspace {
                                         .on_click(cx.listener(|view, _, _, cx| {
                                             if let Some(store) = &view.store {
                                                 cx.write_to_clipboard(
-                                                    gpui::ClipboardItem::new_string(
+                                                    gpui_kit::ClipboardItem::new_string(
                                                         store.path().display().to_string(),
                                                     ),
                                                 );
@@ -1518,8 +1469,7 @@ impl Workspace {
                     None => div()
                         .p_4()
                         .text_color(theme.secondary)
-                        .child("Settings are available for this session.")
-                        .into_any_element(),
+                        .child("Settings are available for this session."),
                 }),
             )
             .when(cfg!(target_os = "macos"), |pane| {
@@ -1638,7 +1588,7 @@ impl Workspace {
             .gap_2()
             .child(
                 div()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_size(px(18.0))
                     .child("MQTT Monitor"),
             )
@@ -1661,13 +1611,13 @@ impl Workspace {
 
     fn toggle(
         theme: Palette,
-        id: impl Into<gpui::ElementId>,
+        id: impl Into<gpui_kit::ElementId>,
         label: &'static str,
         subtitle: &'static str,
         checked: bool,
         update: impl Fn(&mut Preferences, bool) + 'static,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> gpui_kit::Div {
         setting_row(
             theme,
             label,
@@ -1701,11 +1651,8 @@ impl Workspace {
                         .on_click(cx.listener(move |view, _, window, cx| {
                             view.edit_variable(Some(edit_key.clone()), window, cx)
                         })),
-                    Button::new(("delete-variable", index))
-                        .small()
-                        .ghost()
-                        .icon(IconName::Delete)
-                        .tooltip("Delete variable")
+                    theme
+                        .delete_button(("delete-variable", index), "Delete variable")
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.preferences.variables.remove(&delete_key);
                             view.save(cx);
@@ -1766,11 +1713,8 @@ impl Workspace {
                                     view.navigate(Page::Monitor, window, cx);
                                     view.load_draft(draft_to_load.clone(), window, cx);
                                 })),
-                            Button::new(("delete-shortcut", index))
-                                .small()
-                                .ghost()
-                                .icon(IconName::Delete)
-                                .tooltip("Delete shortcut")
+                            theme
+                                .delete_button(("delete-shortcut", index), "Delete shortcut")
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.preferences.shortcuts.remove(index);
                                     view.save(cx);
@@ -1792,26 +1736,42 @@ impl Workspace {
                 pane.child(theme.surface().children(charts.iter().enumerate().map(
                     |(index, chart)| {
                         let source = chart.clone();
-                        item_row(
-                            theme,
-                            chart.title.clone(),
-                            chart.topic.clone(),
-                            Button::new(("edit-chart", index))
-                                .small()
-                                .outline()
-                                .label("Edit")
-                                .on_click(cx.listener(move |view, _, window, cx| {
-                                    view.edit_chart(Some(index), Some(source.clone()), window, cx)
-                                })),
-                            Button::new(("delete-chart", index))
-                                .small()
-                                .ghost()
-                                .icon(IconName::Delete)
-                                .tooltip("Delete chart")
-                                .on_click(
-                                    cx.listener(move |view, _, _, cx| view.remove_chart(index, cx)),
-                                ),
-                        )
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .pr_3()
+                            .child(
+                                theme
+                                    .edit_target(
+                                        ("settings-chart", index),
+                                        format!("Edit {}", chart.title),
+                                    )
+                                    .debug_selector(|| format!("mqtt-settings-chart-{index}"))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .p_3()
+                                    .child(item_details(
+                                        theme,
+                                        chart.title.clone(),
+                                        chart.topic.clone(),
+                                    ))
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        view.edit_chart(
+                                            Some(index),
+                                            Some(source.clone()),
+                                            window,
+                                            cx,
+                                        )
+                                    })),
+                            )
+                            .child(
+                                theme
+                                    .delete_button(("delete-chart", index), "Delete chart")
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.remove_chart(index, cx)
+                                    })),
+                            )
                     },
                 )))
             })
@@ -1828,7 +1788,7 @@ impl Workspace {
     }
 
     pub(crate) fn editor_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (heading, description, icon, fields) = match &self.editor {
+        let (heading, description, fields) = match &self.editor {
             Some(Editor::Broker(editor)) => return self.broker_editor_view(editor, theme, cx),
             Some(Editor::Variable(editor)) => (
                 if editor.previous.is_some() {
@@ -1837,7 +1797,6 @@ impl Workspace {
                     "Add variable"
                 },
                 "Set a value to reuse in publish topics and payloads.",
-                IconName::CaseSensitive,
                 div()
                     .flex()
                     .flex_col()
@@ -1852,7 +1811,6 @@ impl Workspace {
                     "Add chart"
                 },
                 "Choose the MQTT topic and numeric value to plot.",
-                IconName::ChartPie,
                 self.chart_fields(editor, theme, cx),
             ),
             None => return div().into_any_element(),
@@ -1861,7 +1819,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.settings_heading(icon, heading, description, theme))
+            .child(Self::settings_heading(heading, description, theme))
             .child(theme.surface().p_4().child(fields))
             .into_any_element()
     }
@@ -1871,7 +1829,7 @@ impl Workspace {
         theme: Palette,
         padding: f32,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> gpui_kit::Div {
         div()
             .flex_shrink_0()
             .bg(theme.pane)
@@ -1890,19 +1848,26 @@ impl Workspace {
                         Button::new("editor-cancel")
                             .outline()
                             .label("Cancel")
-                            .on_click(cx.listener(|view, _, _, cx| {
+                            .on_click(cx.listener(|view, _, window, cx| {
                                 view.cancel_settings_editor(cx);
+                                if view.page == Page::Dashboard {
+                                    window.close_dialog(cx);
+                                }
                             })),
                     )
                     .child(
                         Button::new("editor-save")
                             .primary()
                             .label(self.save_editor_label())
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if let Err(error) = view.commit_editor(cx) {
-                                    view.report(error.to_string(), true, cx);
-                                }
-                            })),
+                            .on_click(cx.listener(
+                                |view, _, window, cx| match view.commit_editor(cx) {
+                                    Ok(()) if view.page == Page::Dashboard => {
+                                        window.close_dialog(cx)
+                                    }
+                                    Ok(()) => (),
+                                    Err(error) => view.report(error.to_string(), true, cx),
+                                },
+                            )),
                     ),
             )
     }
@@ -1944,7 +1909,7 @@ impl Workspace {
         editor: &ChartEditor,
         theme: Palette,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> gpui_kit::Div {
         let source_topic = input_value(&editor.topic, cx);
         let selected_pointer = input_value(&editor.pointer, cx);
         let source = self
@@ -2073,8 +2038,8 @@ impl Workspace {
             .map(|input| {
                 cx.subscribe(
                     &input,
-                    |_, _, event: &gpui_component::input::InputEvent, cx| {
-                        if matches!(event, gpui_component::input::InputEvent::Change) {
+                    |_, _, event: &gpui_kit::component::input::InputEvent, cx| {
+                        if matches!(event, gpui_kit::component::input::InputEvent::Change) {
                             cx.notify();
                         }
                     },
@@ -2092,6 +2057,51 @@ impl Workspace {
         }));
         self.notice = None;
         cx.notify();
+        if self.page == Page::Dashboard {
+            let workspace = cx.entity().downgrade();
+            window.open_dialog(cx, move |dialog, window, cx| {
+                let close_workspace = workspace.clone();
+                let content = workspace.update(cx, |view, cx| {
+                    let theme = Palette::new(
+                        Palette::dark(view.preferences.appearance, window.appearance()),
+                        view.preferences.accent_color,
+                        view.preferences.theme_preset,
+                    );
+                    let fields = match &view.editor {
+                        Some(Editor::Chart(editor)) => view.chart_fields(editor, theme, cx),
+                        _ => div(),
+                    };
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .when_some(view.notice.as_ref(), |content, (message, error)| {
+                            content.child(
+                                div()
+                                    .text_color(if *error { theme.error } else { theme.success })
+                                    .child(message.clone()),
+                            )
+                        })
+                        .child(fields)
+                        .child(view.editor_footer(theme, 0.0, cx))
+                });
+                dialog
+                    .title(if index.is_some() {
+                        "Edit chart"
+                    } else {
+                        "Add chart"
+                    })
+                    .width(px(530.0))
+                    .centered()
+                    .overlay_closable(false)
+                    .on_close(move |_, _, cx| {
+                        let _ = close_workspace.update(cx, |view, cx| {
+                            view.cancel_settings_editor(cx);
+                        });
+                    })
+                    .when_some(content.ok(), |dialog, content| dialog.child(content))
+            });
+        }
     }
 
     fn commit_editor(&mut self, cx: &mut Context<Self>) -> Result<()> {
@@ -2163,7 +2173,7 @@ fn input_value(state: &Entity<InputState>, cx: &App) -> String {
     state.read(cx).value().to_string()
 }
 
-fn theme_thumbnail(preview: Palette) -> gpui::Div {
+fn theme_thumbnail(preview: Palette) -> gpui_kit::Div {
     let line = |width, color| div().w(px(width)).h(px(3.0)).rounded_full().bg(color);
     div()
         .w_full()
@@ -2192,7 +2202,7 @@ fn theme_thumbnail(preview: Palette) -> gpui::Div {
                 .flex_1()
                 .child(
                     div()
-                        .w(gpui::relative(0.37))
+                        .w(gpui_kit::relative(0.37))
                         .min_w(px(26.0))
                         .p_1p5()
                         .flex()
@@ -2225,9 +2235,18 @@ fn theme_thumbnail(preview: Palette) -> gpui::Div {
         )
 }
 
+fn choice_group<const N: usize>(buttons: [Button; N]) -> gpui_kit::Div {
+    // At its natural width, the grid gives every column room for the widest button.
+    div()
+        .grid()
+        .grid_cols_min_content(N as u16)
+        .gap_1()
+        .children(buttons)
+}
+
 fn appearance_choice(
-    id: impl Into<gpui::ElementId>,
-    tooltip: &'static str,
+    id: impl Into<gpui_kit::ElementId>,
+    label: &'static str,
     active: bool,
     theme: Palette,
     cx: &App,
@@ -2238,15 +2257,18 @@ fn appearance_choice(
         theme.input
     };
     Button::new(id)
+        .small()
+        .label(label)
         .text_color(if active {
             theme.on_accent
         } else {
             theme.primary
         })
-        .flex_1()
-        .min_w_0()
         .rounded(px(9.0))
-        .tooltip(tooltip)
+        .tooltip(label)
+        .border_1()
+        .border_color(Hsla::from(theme.border).opacity(0.65))
+        .bg(color)
         .custom(
             ButtonCustomVariant::new(cx)
                 .color(color.into())
@@ -2259,12 +2281,11 @@ fn appearance_choice(
                         theme.primary
                     }
                     .into(),
-                )
-                .border(Hsla::from(theme.border).opacity(0.65)),
+                ),
         )
 }
 
-fn field(theme: Palette, label: &'static str, state: &Entity<InputState>) -> gpui::Div {
+fn field(theme: Palette, label: &'static str, state: &Entity<InputState>) -> gpui_kit::Div {
     div()
         .flex()
         .flex_col()
@@ -2272,16 +2293,16 @@ fn field(theme: Palette, label: &'static str, state: &Entity<InputState>) -> gpu
         .min_w_0()
         .gap_1p5()
         .child(
-            div()
+            Label::new(label)
+                .id(("settings-field-label", state.entity_id().as_u64() as usize))
                 .text_color(theme.secondary)
                 .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .child(label),
+                .font_weight(FontWeight::MEDIUM),
         )
-        .child(Input::new(state))
+        .child(Input::new(state).aria_label(label))
 }
 
-fn section_title(theme: Palette, text: &'static str) -> gpui::Div {
+fn section_title(theme: Palette, text: &'static str) -> gpui_kit::Div {
     div()
         .px_1()
         .text_size(px(13.0))
@@ -2295,7 +2316,7 @@ fn setting_row(
     label: &'static str,
     subtitle: impl Into<SharedString>,
     control: impl IntoElement,
-) -> AnyElement {
+) -> gpui_kit::Div {
     div()
         .px_4()
         .py_3()
@@ -2311,7 +2332,7 @@ fn setting_row(
                 .flex_1()
                 .min_w_0()
                 .gap_1()
-                .child(div().font_weight(gpui::FontWeight::MEDIUM).child(label))
+                .child(div().font_weight(gpui_kit::FontWeight::MEDIUM).child(label))
                 .child(
                     div()
                         .text_size(px(12.0))
@@ -2320,7 +2341,6 @@ fn setting_row(
                 ),
         )
         .child(div().flex_shrink_0().child(control))
-        .into_any_element()
 }
 
 fn item_row(
@@ -2335,27 +2355,106 @@ fn item_row(
         .flex()
         .items_center()
         .gap_2()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().truncate().child(title.into()))
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(12.0))
-                        .text_color(theme.secondary)
-                        .child(subtitle.into()),
-                ),
-        )
+        .child(item_details(theme, title, subtitle))
         .child(open)
         .child(delete)
         .into_any_element()
 }
 
+fn item_details(
+    theme: Palette,
+    title: impl Into<SharedString>,
+    subtitle: impl Into<SharedString>,
+) -> gpui_kit::Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .child(div().truncate().child(title.into()))
+        .child(
+            div()
+                .truncate()
+                .text_size(px(12.0))
+                .text_color(theme.secondary)
+                .child(subtitle.into()),
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::{Render, TestAppContext};
+
+    #[gpui_kit::test]
+    fn choices_match_the_widest_label_in_a_narrow_settings_row(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+
+        struct ChoiceRows;
+
+        impl Render for ChoiceRows {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let theme = Palette::new(true, 0x3B82F6, ThemePreset::Graphite);
+                let button = |label: &'static str| {
+                    appearance_choice(label, label, false, theme, cx)
+                        .debug_selector(|| label.into())
+                };
+                let natural = |label, selector: &'static str| {
+                    appearance_choice(selector, label, false, theme, cx)
+                        .debug_selector(|| selector.into())
+                };
+                div()
+                    .w(px(380.0))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .child(
+                        div()
+                            .flex()
+                            .child(natural("MQTT 3.1.1", "natural-mqtt"))
+                            .child(natural("System", "natural-system").icon(IconName::Frame))
+                            .child(natural("Bytes", "natural-bytes")),
+                    )
+                    .child(div().w_full().child(setting_row(
+                        theme,
+                        "Default broker protocol",
+                        "Used when you add a new broker profile.",
+                        choice_group(["MQTT 5.0", "MQTT 3.1.1"].map(button)),
+                    )))
+                    .child(div().w_full().child(setting_row(
+                        theme,
+                        "Theme mode",
+                        "Follow your system or choose light or dark.",
+                        choice_group([
+                            button("System").icon(IconName::Frame),
+                            button("Light").icon(IconName::Sun),
+                            button("Dark").icon(IconName::Moon),
+                        ]),
+                    )))
+                    .child(div().w_full().child(setting_row(
+                        theme,
+                        "Default payload view",
+                        "Choose the format the inspector starts in.",
+                        choice_group(["Text", "Bytes"].map(button)),
+                    )))
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, _| ChoiceRows);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let width = |cx: &mut gpui_kit::VisualTestContext, selector| {
+            cx.debug_bounds(selector).expect(selector).size.width
+        };
+        for (reference, choices) in [
+            ("natural-mqtt", &["MQTT 5.0", "MQTT 3.1.1"][..]),
+            ("natural-system", &["System", "Light", "Dark"][..]),
+            ("natural-bytes", &["Text", "Bytes"][..]),
+        ] {
+            let widest = width(cx, reference);
+            assert!(widest > px(24.0));
+            for label in choices {
+                assert_eq!(width(cx, label), widest, "{label}");
+            }
+        }
+    }
 
     #[test]
     fn settings_search_finds_controls_by_words_from_their_panel() {

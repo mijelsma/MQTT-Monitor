@@ -362,6 +362,7 @@ pub struct Preferences {
     pub animations: bool,
     pub animation_speed: u8,
     pub rate_samples: u8,
+    // Keep the former History and Shortcuts slots for compatibility with saved layouts.
     pub default_panels: [bool; 4],
     pub last_panels: Option<[bool; 4]>,
     pub json_line_numbers: bool,
@@ -415,6 +416,15 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub(crate) fn merge_inspector_panels(&mut self) {
+        for panels in std::iter::once(&mut self.default_panels).chain(self.last_panels.iter_mut()) {
+            panels[0] |= panels[1];
+            panels[1] = false;
+            panels[2] |= panels[3];
+            panels[3] = false;
+        }
+    }
+
     pub fn broker(&self) -> &Broker {
         &self.brokers[self.active]
     }

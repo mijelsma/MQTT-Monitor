@@ -1,7 +1,32 @@
-use gpui::{Hsla, IntoElement, Rgba, SharedString, WindowAppearance, div, prelude::*, px, rgb};
-use gpui_component::Icon;
+use gpui_kit::component::{
+    Icon, Selectable, Sizable,
+    button::{Button, ButtonVariant, ButtonVariants},
+    tag::Tag,
+};
+use gpui_kit::{
+    BoxShadow, ElementId, FontWeight, Hsla, IntoElement, Rgba, SharedString, WindowAppearance,
+    base::Button as BaseButton, div, point, prelude::*, px, relative, rgb,
+};
 
 use crate::preferences::{Appearance, ThemePreset};
+
+pub(crate) fn selection_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Button {
+    Button::new(id)
+        .small()
+        .label(label)
+        .with_variant(if selected {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Default
+        })
+        .when(selected, |button| button.font_weight(FontWeight::SEMIBOLD))
+        .selected(selected)
+        .toggled(selected)
+}
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -129,7 +154,7 @@ impl Palette {
         }
     }
 
-    pub fn surface(self) -> gpui::Div {
+    pub fn surface(self) -> gpui_kit::Div {
         div()
             .bg(self.surface)
             .border_1()
@@ -137,20 +162,52 @@ impl Palette {
             .rounded(px(11.0))
     }
 
+    pub(crate) fn edit_target(
+        self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+    ) -> BaseButton {
+        BaseButton::new(id)
+            .accessibility_label(label)
+            .cursor_pointer()
+            .rounded(px(7.0))
+            .line_height(relative(1.3))
+            .hover(move |style| style.bg(self.control))
+            .focus_visible(move |style| {
+                style.shadow(vec![BoxShadow {
+                    color: self.accent.into(),
+                    offset: point(px(0.0), px(0.0)),
+                    blur_radius: px(0.0),
+                    spread_radius: px(2.0),
+                    inset: true,
+                }])
+            })
+    }
+
     pub fn icon(self, name: impl Into<Icon>, color: Rgba) -> Icon {
         Icon::new(name).text_color(color)
     }
 
+    pub(crate) fn delete_button(self, id: impl Into<ElementId>, label: &'static str) -> Button {
+        Button::new(id)
+            .small()
+            .ghost()
+            .icon(gpui_kit::assets::IconName::Trash)
+            .text_color(self.error)
+            .tooltip(label)
+    }
+
     pub fn badge(self, text: impl Into<SharedString>, color: Rgba) -> impl IntoElement {
-        div()
-            .text_size(px(11.0))
-            .text_color(color)
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .bg(Hsla::from(color).opacity(0.13))
-            .rounded(px(5.0))
-            .px_1p5()
-            .py_0p5()
-            .child(text.into())
+        Tag::custom(
+            Hsla::from(color).opacity(0.13),
+            color.into(),
+            gpui_kit::transparent_black(),
+        )
+        .small()
+        .text_size(px(11.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .rounded(px(5.0))
+        .child(text.into())
     }
 }
 

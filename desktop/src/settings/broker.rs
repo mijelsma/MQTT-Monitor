@@ -1,20 +1,22 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, ensure};
-use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, IntoElement, PathPromptOptions, Window, div,
-    prelude::*, px,
-};
-use gpui_component::{
-    Disableable, IconName, Sizable,
+use gpui_kit::component::{
+    Disableable, Icon, IconName, Sizable,
     button::{Button, ButtonVariants},
     input::{Input, InputState},
     menu::{DropdownMenu, PopupMenuItem},
     switch::Switch,
+    tab::{Tab, TabBar},
+};
+use gpui_kit::{
+    AnyElement, App, Context, Entity, FontWeight, IntoElement, PathPromptOptions, Window, div,
+    prelude::*, px,
 };
 
 use super::{
-    Editor, SettingsSection, appearance_choice, field, input_value, section_title, setting_row,
+    Editor, SettingsSection, appearance_choice, choice_group, field, input_value, section_title,
+    setting_row,
 };
 use crate::credentials;
 use crate::preferences::{Broker, BrokerSubscription};
@@ -266,15 +268,27 @@ impl Workspace {
         let subscription_open = editor.subscription.is_some();
         let tabs = BrokerTab::ALL.map(|tab| {
             let active = tab == editor.tab;
-            appearance_choice(("broker-tab", tab as usize), tab.label(), active, theme, cx)
-                .small()
-                .h(px(34.0))
-                .icon(tab.icon())
-                .label(tab.label())
+            Tab::new()
+                .debug_selector(|| format!("mqtt-broker-tab-{}", tab as usize))
+                .aria_label(tab.label())
+                // Tab::icon selects Kit's fixed-width, icon-only layout.
+                .child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_2()
+                        .child(Icon::new(tab.icon()).size(px(15.0)))
+                        .child(
+                            div()
+                                .debug_selector(|| {
+                                    format!("mqtt-broker-tab-label-{}", tab as usize)
+                                })
+                                .whitespace_nowrap()
+                                .child(tab.label()),
+                        ),
+                )
                 .disabled(subscription_open && !active)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.update_broker_editor(cx, |editor| editor.tab = tab);
-                }))
         });
         let content = match editor.tab {
             BrokerTab::Connection => self.broker_connection_fields(editor, theme, cx),
@@ -297,11 +311,26 @@ impl Workspace {
                                 .child(title),
                         )
                         .when(!name.trim().is_empty(), |title| {
-                            title.child(div().truncate().text_color(theme.secondary).child(name))
+                            title.child(
+                                div()
+                                    .whitespace_normal()
+                                    .text_color(theme.secondary)
+                                    .child(name),
+                            )
                         }),
                 ),
             )
-            .child(theme.surface().p_1().flex().gap_1().children(tabs))
+            .child(
+                TabBar::new("broker-tabs")
+                    .segmented()
+                    .selected_index(editor.tab as usize)
+                    .children(tabs)
+                    .on_click(cx.listener(|view, index: &usize, _, cx| {
+                        if let Some(tab) = BrokerTab::ALL.get(*index).copied() {
+                            view.update_broker_editor(cx, |editor| editor.tab = tab);
+                        }
+                    })),
+            )
             .child(content)
             .into_any_element()
     }
@@ -415,8 +444,8 @@ impl Workspace {
                         theme,
                         "Protocol",
                         "Choose the MQTT version supported by the broker.",
-                        div().flex().gap_1().children(
-                            [(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].map(|(mqtt5, label)| {
+                        choice_group([(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].map(
+                            |(mqtt5, label)| {
                                 appearance_choice(
                                     ("broker-protocol", usize::from(mqtt5)),
                                     label,
@@ -424,8 +453,6 @@ impl Workspace {
                                     theme,
                                     cx,
                                 )
-                                .small()
-                                .label(label)
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
                                         view.update_broker_editor(cx, |editor| {
@@ -433,8 +460,8 @@ impl Workspace {
                                         });
                                     },
                                 ))
-                            }),
-                        ),
+                            },
+                        )),
                     ))
                     .child(
                         div()
@@ -464,7 +491,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let saved_password = editor.draft.password_ref.is_some();
-        div().flex().flex_col().gap_3()
+        div().debug_selector(|| "mqtt-broker-security".into()).flex().flex_col().gap_3()
             .child(section_title(theme, "Authentication"))
             .child(theme.surface().p_4().flex().flex_col().gap_3()
                 .child(field(theme, "Username", &editor.username))
@@ -589,6 +616,7 @@ impl Workspace {
         }
         let subscriptions = editor.subscriptions();
         div()
+            .debug_selector(|| "mqtt-broker-subscriptions".into())
             .flex()
             .flex_col()
             .gap_3()
@@ -625,21 +653,34 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .px_4()
-                            .py_2p5()
+                            .pr_4()
                             .when(index > 0, |row| row.border_t_1().border_color(theme.border))
                             .child(
-                                div()
+                                theme
+                                    .edit_target(
+                                        ("broker-subscription", index),
+                                        format!("Edit {}", sub.label()),
+                                    )
+                                    .debug_selector(|| format!("mqtt-broker-subscription-{index}"))
                                     .flex_1()
                                     .min_w_0()
+                                    .flex_col()
+                                    .items_start()
+                                    .px_4()
+                                    .py_2p5()
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        view.edit_subscription(Some(index), window, cx)
+                                    }))
                                     .child(
                                         div()
+                                            .max_w_full()
                                             .font_weight(FontWeight::MEDIUM)
                                             .truncate()
                                             .child(sub.label().to_owned()),
                                     )
                                     .child(
                                         div()
+                                            .max_w_full()
                                             .text_size(px(11.0))
                                             .text_color(theme.secondary)
                                             .truncate()
@@ -654,15 +695,6 @@ impl Workspace {
                                                 )
                                             }),
                                     ),
-                            )
-                            .child(
-                                Button::new(("broker-edit-subscription", index))
-                                    .small()
-                                    .outline()
-                                    .label("Edit")
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.edit_subscription(Some(index), window, cx)
-                                    })),
                             )
                             .when(subscriptions.len() > 1, |row| {
                                 row.children(
@@ -703,11 +735,11 @@ impl Workspace {
                                 )
                             })
                             .child(
-                                Button::new(("broker-remove-subscription", index))
-                                    .small()
-                                    .ghost()
-                                    .icon(IconName::Delete)
-                                    .tooltip("Remove subscription")
+                                theme
+                                    .delete_button(
+                                        ("broker-remove-subscription", index),
+                                        "Remove subscription",
+                                    )
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.update_broker_editor(cx, |editor| {
                                             editor.subscriptions_mut().remove(index);
@@ -758,6 +790,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
+            .debug_selector(|| "mqtt-broker-subscription-editor".into())
             .flex()
             .flex_col()
             .gap_3()
@@ -786,8 +819,8 @@ impl Workspace {
                         "Quality of service",
                         ["At most once", "At least once", "Exactly once"]
                             [usize::from(sub.qos.min(2))],
-                        div().flex().gap_1().children(
-                            [(0, "QoS 0"), (1, "QoS 1"), (2, "QoS 2")].map(|(qos, label)| {
+                        choice_group([(0, "QoS 0"), (1, "QoS 1"), (2, "QoS 2")].map(
+                            |(qos, label)| {
                                 appearance_choice(
                                     ("subscribe-qos", qos as usize),
                                     label,
@@ -795,8 +828,6 @@ impl Workspace {
                                     theme,
                                     cx,
                                 )
-                                .small()
-                                .label(label)
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
                                         view.update_broker_editor(cx, |editor| {
@@ -806,8 +837,8 @@ impl Workspace {
                                         });
                                     },
                                 ))
-                            }),
-                        ),
+                            },
+                        )),
                     )),
             )
             .child(section_title(theme, "Message history"))
@@ -1050,10 +1081,10 @@ impl Workspace {
         if index == active {
             self.dashboard.reset();
             self.tree_cursor = None;
+            self.reset_message_history();
             self.reset_topic_scroll();
         }
         self.refresh_monitor();
-        self.confirm_delete_broker = None;
         cx.notify();
         Ok(())
     }

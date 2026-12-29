@@ -15,6 +15,7 @@ pub(crate) const RATE_HISTORY_DURATION: Duration = Duration::from_secs(30);
 
 pub struct Monitor {
     pub snapshot: Option<MonitorSnapshot>,
+    pub matching_topics: Option<u32>,
     pub detail: Option<Inspection>,
     pub history: Option<HistoryPreview>,
     pub selected: Option<u32>,
@@ -126,6 +127,7 @@ impl Monitor {
     pub fn new(scope: Scope, words: WordMatch) -> Self {
         Self {
             snapshot: None,
+            matching_topics: None,
             detail: None,
             history: None,
             selected: None,
@@ -239,6 +241,7 @@ impl Monitor {
     }
 
     pub fn restart_outline(&mut self) {
+        self.matching_topics = None;
         self.filtered_expansion = Expansion::new(true);
         self.outline_epoch += 1;
     }
@@ -320,6 +323,7 @@ impl Monitor {
             && let Some(view) = outline
         {
             self.snapshot = Some(view.snapshot);
+            self.matching_topics = view.matching_topics;
             self.outline = view.index;
             self.live_rows = view.rows;
             self.live_row_start = view.start;

@@ -1,6 +1,6 @@
 # MQTT Monitor
 
-MQTT Monitor is a native desktop client for exploring MQTT traffic. It is now built in **Rust**, with a [GPUI](https://www.gpui.rs/) desktop interface and an asynchronous MQTT engine.
+MQTT Monitor is a native desktop client for exploring MQTT traffic. It is built in **Rust**, with a [GPUI Kit](https://gpui-kit.com/) desktop interface and an asynchronous MQTT engine.
 
 Connect to your brokers, follow messages as they arrive, inspect payloads and history, and publish messages from one workspace.
 
@@ -28,7 +28,7 @@ These are medians of two short runs per payload size, using MQTT 5 with QoS 1 ov
 
 ## Build from source
 
-Install a recent stable [Rust toolchain](https://rustup.rs/), clone the repository, and run:
+Install [Rust 1.100 or later](https://rustup.rs/), clone the repository, and run:
 
 ```sh
 git clone https://github.com/mijelsma/MQTT-Monitor.git
@@ -42,7 +42,7 @@ For an optimized build:
 cargo build --locked --release --manifest-path desktop/Cargo.toml
 ```
 
-On macOS, `dev/build-desktop.sh` builds a local app bundle at `target/gpui/macos/MQTT Monitor GPUI.app`. The desktop application has been developed and measured on macOS; other platforms have not received the same release validation.
+On macOS 15 or later, `dev/build-desktop.sh` builds a local app bundle at `target/gpui/macos/MQTT Monitor GPUI.app`. The desktop application has been developed and measured on macOS; other platforms have not received the same release validation.
 
 ## Issues and support
 

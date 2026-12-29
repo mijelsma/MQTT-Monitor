@@ -1,16 +1,22 @@
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
-use gpui::{
-    AnyElement, App, ClipboardItem, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent,
-    ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, uniform_list,
-};
-use gpui_component::{
-    Disableable, Icon, IconName, PixelsExt, Sizable,
-    button::{Button, ButtonVariants},
-    input::Input,
-    scroll::ScrollableElement,
+use gpui_kit::component::{
+    Disableable, Icon, IconName, Sizable, WindowExt,
+    button::{Button, ButtonGroup, ButtonVariants},
+    collapsible::Collapsible,
+    input::{Editor, Input},
+    list::ListItem,
+    menu::{DropdownMenu, PopupMenuItem},
+    notification::Notification,
+    resizable::{HandleEdge, resize_handle},
+    scroll::{ScrollableElement, Scrollbar},
+    tab::{Tab, TabBar},
     tooltip::Tooltip,
+};
+use gpui_kit::{
+    AnyElement, App, ClipboardItem, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent,
+    ScrollHandle, SharedString, Window, div, prelude::*, px, uniform_list,
 };
 use mqtt_monitor::ConnectionState;
 
@@ -18,9 +24,9 @@ use crate::icons::MonitorIcon;
 use crate::inspector_payload::{BYTE_PREVIEW_LIMIT, json_text, line_numbers};
 use crate::monitor::Inspection;
 use crate::panel_motion::{Panel, PanelResize};
-use crate::preferences::{ChartSource, PublishDraft, qos_level};
+use crate::preferences::{ChartSource, qos_level};
 use crate::settings::SettingsSection;
-use crate::theme::Palette;
+use crate::theme::{Palette, selection_button};
 use crate::workspace::{Page, Workspace};
 use crate::workspace_view::empty;
 
@@ -92,32 +98,20 @@ impl Workspace {
                 let body_height = weights[panel.index()] * body_space;
                 let icon: Icon = match panel {
                     Panel::Detail => IconName::Info.into(),
-                    Panel::History => MonitorIcon::History.into(),
                     Panel::Publish => MonitorIcon::Publish.into(),
-                    Panel::Shortcuts => MonitorIcon::Shortcuts.into(),
                 };
                 let symbol_color = if open { theme.accent } else { theme.muted };
                 div()
                     .flex_shrink_0()
                     .when_some(preceding, |section, before| {
                         section.child(
-                            div()
-                                .id(("panel-divider", panel.index()))
-                                .relative()
-                                .h(px(PANEL_DIVIDER_HEIGHT))
-                                .cursor(gpui::CursorStyle::ResizeUpDown)
-                                .flex()
-                                .justify_center()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .left_0()
-                                        .right_0()
-                                        .h(px(0.5))
-                                        .bg(theme.border),
+                            div().relative().h(px(PANEL_DIVIDER_HEIGHT)).child(
+                                resize_handle::<(), Workspace>(
+                                    ("panel-divider", panel.index()),
+                                    gpui_kit::Axis::Vertical,
                                 )
-                                .child(div().w(px(40.0)).h(px(4.0)).rounded_full().bg(theme.border))
+                                .inside(HandleEdge::Leading)
+                                .debug_selector(|| format!("mqtt-panel-divider-{}", panel.index()))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |view, event: &MouseDownEvent, _, _| {
@@ -130,80 +124,208 @@ impl Workspace {
                                         });
                                     }),
                                 ),
+                            ),
                         )
                     })
                     .child(
-                        div()
-                            .id(("panel", panel.index()))
-                            .h(px(header_height))
-                            .px_4()
-                            .flex()
-                            .items_center()
-                            .gap(px(9.0))
-                            .bg(if open { theme.surface } else { theme.pane })
-                            .border_b_1()
-                            .border_color(theme.border)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.control))
+                        Collapsible::new()
+                            .open(body_height > 0.5)
                             .child(
-                                div()
-                                    .size(px(23.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(6.0))
-                                    .bg(if open {
-                                        Hsla::from(theme.accent).opacity(0.14)
-                                    } else {
-                                        theme.surface.into()
-                                    })
-                                    .child(theme.icon(icon, symbol_color).size(px(13.0))),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if open { theme.primary } else { theme.secondary })
-                                    .text_size(px(13.0))
-                                    .child(panel.name()),
-                            )
-                            .child(
-                                theme
-                                    .icon(
-                                        if open {
-                                            IconName::ChevronDown
-                                        } else {
-                                            IconName::ChevronRight
-                                        },
-                                        theme.muted,
+                                Button::new(("panel", panel.index()))
+                                    .ghost()
+                                    .w_full()
+                                    .justify_start()
+                                    .h(px(header_height))
+                                    .px_4()
+                                    .gap(px(9.0))
+                                    .rounded(px(0.0))
+                                    .bg(if open { theme.surface } else { theme.pane })
+                                    .border_b_1()
+                                    .border_color(theme.border)
+                                    .cursor_pointer()
+                                    .child(
+                                        div()
+                                            .size(px(23.0))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(6.0))
+                                            .bg(if open {
+                                                Hsla::from(theme.accent).opacity(0.14)
+                                            } else {
+                                                theme.surface.into()
+                                            })
+                                            .child(theme.icon(icon, symbol_color).size(px(13.0))),
                                     )
-                                    .size(px(14.0)),
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(if open {
+                                                theme.primary
+                                            } else {
+                                                theme.secondary
+                                            })
+                                            .text_size(px(13.0))
+                                            .child(panel.name()),
+                                    )
+                                    .child(
+                                        theme
+                                            .icon(
+                                                if open {
+                                                    IconName::ChevronDown
+                                                } else {
+                                                    IconName::ChevronRight
+                                                },
+                                                theme.muted,
+                                            )
+                                            .size(px(14.0)),
+                                    )
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.toggle_panel(panel, cx)
+                                    })),
                             )
-                            .on_click(
-                                cx.listener(move |view, _, _, cx| view.toggle_panel(panel, cx)),
-                            ),
+                            .when(body_height > 0.5, |section| {
+                                let body = match panel {
+                                    Panel::Detail => self.message_inspector(theme, cx),
+                                    Panel::Publish => self.publish_panel(theme, body_height, cx),
+                                };
+                                section.content(
+                                    div()
+                                        .id(("panel-scroll", panel.index()))
+                                        .h(px(body_height))
+                                        .w_full()
+                                        .when(panel == Panel::Publish, |body| {
+                                            body.overflow_y_scroll()
+                                        })
+                                        .child(body),
+                                )
+                            }),
                     )
-                    .when(body_height > 0.5, |section| {
-                        let body = match panel {
-                            Panel::History => self.message_history(theme, cx),
-                            Panel::Detail => self.message_detail(theme, cx),
-                            Panel::Publish => self.publish_panel(theme, body_height, cx),
-                            Panel::Shortcuts => self.shortcut_panel(theme, cx),
-                        };
-                        section.child(
-                            div()
-                                .id(("panel-scroll", panel.index()))
-                                .h(px(body_height))
-                                .w_full()
-                                .when(panel != Panel::History, |body| body.overflow_y_scroll())
-                                .child(body),
-                        )
-                    })
             }))
             .into_any_element()
     }
 
+    fn message_inspector(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+        if self.monitor.selected.is_none() {
+            return self.message_detail(theme, cx);
+        }
+
+        let history_open = self.message_history_open;
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(
+                        TabBar::new("message-tabs")
+                            .segmented()
+                            .small()
+                            .w(px(160.0))
+                            .flex_shrink_0()
+                            .selected_index(usize::from(history_open))
+                            .child(Tab::new().label("Message").flex_1())
+                            .child(
+                                Tab::new()
+                                    .debug_selector(|| "mqtt-message-history-tab".into())
+                                    .label("History")
+                                    .flex_1(),
+                            )
+                            .on_click(cx.listener(|view, index: &usize, _, cx| {
+                                view.message_history_open = *index == 1;
+                                if view.message_history_open {
+                                    view.refresh_monitor();
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .when(history_open, |bar| {
+                        bar.when_some(self.monitor.history.as_ref(), |bar, history| {
+                            let limit = history.visible_limit;
+                            bar.child(
+                                div()
+                                    .id("history-retention")
+                                    .child(theme.badge(
+                                        format!("{} stored", history.entries.len()),
+                                        theme.secondary,
+                                    ))
+                                    .tooltip(move |window, cx| {
+                                        Tooltip::new(format!(
+                                            "Up to {limit} messages on this topic"
+                                        ))
+                                        .build(window, cx)
+                                    }),
+                            )
+                        })
+                    })
+                    .when(
+                        !history_open && self.monitor.history_sequence.is_some(),
+                        |bar| {
+                            bar.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .when_some(self.monitor.historical.as_ref(), |row, history| {
+                                        row.child(theme.badge(
+                                            format!("#{}", history.message.topic_sequence),
+                                            theme.accent,
+                                        ))
+                                    })
+                                    .child(
+                                        Button::new("show-latest")
+                                            .debug_selector(|| "mqtt-show-latest-message".into())
+                                            .small()
+                                            .ghost()
+                                            .label("Show Latest")
+                                            .on_click(cx.listener(|view, _, _, cx| {
+                                                view.monitor.select_history(None);
+                                                view.refresh_monitor();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                        },
+                    ),
+            )
+            .child(if history_open {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.message_history(theme, cx))
+                    .into_any_element()
+            } else {
+                div()
+                    .id("message-detail-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(self.message_detail(theme, cx))
+                    .into_any_element()
+            })
+            .into_any_element()
+    }
+
     fn message_detail(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+        if self.monitor.history_sequence.is_some() && self.monitor.historical.is_none() {
+            return centered_empty(
+                theme,
+                IconName::Undo2,
+                "Loading message…",
+                "Opening the selected entry from history.",
+            )
+            .into_any_element();
+        }
         let Some(inspection) = self
             .monitor
             .historical
@@ -280,30 +402,6 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .when(self.monitor.historical.is_some(), |pane| {
-                pane.child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .items_center()
-                        .child(
-                            theme.badge(
-                                format!("Message #{}", message.topic_sequence),
-                                theme.accent,
-                            ),
-                        )
-                        .child(
-                            Button::new("show-latest")
-                                .small()
-                                .ghost()
-                                .label("Show Latest")
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.monitor.select_history(None);
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
             .child(
                 topic_card(theme, message.topic.clone())
                     .child(self.copy_topic_button(&message.topic, theme, cx))
@@ -424,22 +522,22 @@ impl Workspace {
                 view.payload_open = !view.payload_open;
                 cx.notify();
             }));
-        let mode = segment_group(theme)
+        let mode = segment_group("payload-mode-group")
             .child(
-                segment(("payload-mode", 0_usize), "Text", !show_bytes, theme).on_click(
-                    cx.listener(|view, _, _, cx| {
+                segment(("payload-mode", 0_usize), "Text", !show_bytes).on_click(cx.listener(
+                    |view, _, _, cx| {
                         view.payload_bytes = false;
                         cx.notify();
-                    }),
-                ),
+                    },
+                )),
             )
             .child(
-                segment(("payload-mode", 1_usize), "Bytes", show_bytes, theme).on_click(
-                    cx.listener(|view, _, _, cx| {
+                segment(("payload-mode", 1_usize), "Bytes", show_bytes).on_click(cx.listener(
+                    |view, _, _, cx| {
                         view.payload_bytes = true;
                         cx.notify();
-                    }),
-                ),
+                    },
+                )),
             );
         let copy = self
             .copy_button(
@@ -518,19 +616,25 @@ impl Workspace {
             return centered_empty(
                 theme,
                 IconName::Undo2,
-                "Message history",
-                "Select a topic to view its previous messages.",
+                "Loading history…",
+                "Fetching messages stored for this topic.",
             )
             .into_any_element();
         };
         if history.entries.is_empty() {
-            return centered_empty(
-                theme,
-                IconName::Undo2,
-                "No history yet",
-                "Messages will appear here as they arrive.",
-            )
-            .into_any_element();
+            let (title, description) =
+                if history.visible_limit == 0 && self.monitor.detail.is_some() {
+                    (
+                        "History is off",
+                        "Enable message history in the subscription settings.",
+                    )
+                } else {
+                    (
+                        "No history yet",
+                        "Messages will appear here as they arrive.",
+                    )
+                };
+            return centered_empty(theme, IconName::Undo2, title, description).into_any_element();
         }
         let entity = cx.entity().downgrade();
         let list = uniform_list(
@@ -548,35 +652,13 @@ impl Workspace {
                     })
                     .unwrap_or_default()
             },
-        );
+        )
+        .track_scroll(&self.history_scroll);
         div()
             .size_full()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .h(px(34.0))
-                    .flex_shrink_0()
-                    .px_3()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .bg(Hsla::from(theme.success).opacity(0.06))
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(theme.icon(IconName::Undo2, theme.success).size(px(13.0)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_color(theme.secondary)
-                            .child(format!("{} stored", history.entries.len())),
-                    )
-                    .child(theme.badge(
-                        format!("Up to {} on this topic", history.visible_limit),
-                        theme.success,
-                    )),
-            )
-            .child(list.flex_1().min_h_0().w_full())
+            .relative()
+            .child(list.size_full())
+            .child(Scrollbar::vertical(&self.history_scroll))
             .into_any_element()
     }
 
@@ -585,94 +667,110 @@ impl Workspace {
         index: usize,
         theme: Palette,
         cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
+    ) -> Option<ListItem> {
         let item = self.monitor.history.as_ref()?.entries.get(index)?;
         let selected = self.monitor.selected;
         let message = &item.message;
         let seq = message.sequence;
-        let latest = index == 0;
+        let latest = self
+            .monitor
+            .detail
+            .as_ref()
+            .map_or(index == 0, |live| live.message.sequence == seq);
         Some(
-            div()
-                .id(("history-message", seq as usize))
+            ListItem::new(("history-message", seq as usize))
+                .debug_selector(|| format!("mqtt-history-message-{seq}"))
+                .accessibility_label(format!("Message {}", message.topic_sequence))
+                .selected(
+                    self.monitor
+                        .history_sequence
+                        .map_or(latest, |current| current == seq),
+                )
                 .w_full()
                 .min_w_0()
-                .px_3()
                 .h(px(52.0))
-                .py_2()
-                .flex()
-                .items_start()
-                .gap_2()
+                .p_0()
                 .border_b_1()
                 .border_color(theme.border)
                 .cursor_pointer()
-                .bg(if self.monitor.history_sequence == Some(seq) {
-                    theme.selected
-                } else {
-                    theme.background
-                })
-                .hover(|style| style.bg(theme.control))
                 .child(
                     div()
-                        .text_size(px(11.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if latest { theme.accent } else { theme.muted })
-                        .child(format!("#{}", message.topic_sequence)),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
+                        .w_full()
+                        .h_full()
+                        .px_3()
+                        .py_2()
                         .flex()
-                        .flex_col()
-                        .gap_1()
+                        .items_start()
+                        .gap_2()
                         .child(
                             div()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .whitespace_nowrap()
-                                        .overflow_hidden()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(11.5))
-                                        .text_color(theme.secondary)
-                                        .child(received_time(message.received_at_ms)),
-                                )
-                                .child(qos_badge(theme, qos_level(message.qos), false))
-                                .when(latest, |row| row.child(theme.badge("LATEST", theme.accent))),
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if latest { theme.accent } else { theme.muted })
+                                .child(format!("#{}", message.topic_sequence)),
                         )
                         .child(
                             div()
-                                // GPUI 0.2.2 can split a UTF-8 scalar during text truncation.
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_size(px(12.0))
+                                .min_w_0()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
                                 .child(
-                                    item.preview
-                                        .clone()
-                                        .unwrap_or_else(|| format_size(message.payload_size)),
+                                    div()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .whitespace_nowrap()
+                                                .overflow_hidden()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_size(px(11.5))
+                                                .text_color(theme.secondary)
+                                                .child(received_time(message.received_at_ms)),
+                                        )
+                                        .child(qos_badge(theme, qos_level(message.qos), false))
+                                        .when(latest, |row| {
+                                            row.child(theme.badge("LATEST", theme.accent))
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        // GPUI 0.2.2 can split a UTF-8 scalar during text truncation.
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .text_size(px(12.0))
+                                        .child(
+                                            item.preview.clone().unwrap_or_else(|| {
+                                                format_size(message.payload_size)
+                                            }),
+                                        ),
                                 ),
+                        )
+                        .child(
+                            self.copy_button(
+                                ("copy-history", seq as usize),
+                                &CopyTarget::History(seq),
+                                "Copy payload",
+                                theme,
+                            )
+                            .disabled(!item.payload_available)
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    cx.stop_propagation();
+                                    view.copy_payload(selected, seq, CopyTarget::History(seq), cx);
+                                },
+                            )),
                         ),
-                )
-                .child(
-                    self.copy_button(
-                        ("copy-history", seq as usize),
-                        &CopyTarget::History(seq),
-                        "Copy payload",
-                        theme,
-                    )
-                    .disabled(!item.payload_available)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.copy_payload(selected, seq, CopyTarget::History(seq), cx);
-                    })),
                 )
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.monitor.select_history((!latest).then_some(seq));
-                    view.show_panel(Panel::Detail, true, cx);
+                    view.message_history_open = false;
+                    view.refresh_monitor();
+                    cx.notify();
                 })),
         )
     }
@@ -714,24 +812,30 @@ impl Workspace {
                     .justify_between()
                     .child(caption(theme, "PAYLOAD"))
                     .child(
-                        segment_group(theme).children(
-                            [(false, "TEXT"), (true, "JSON")]
-                                .into_iter()
-                                .enumerate()
-                                .map(|(index, (json, title))| {
-                                    segment(
-                                        ("publish-format", index),
-                                        title,
-                                        self.publish_json == json,
-                                        theme,
-                                    )
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.set_publish_format(json, cx);
-                                        },
-                                    ))
-                                }),
-                        ),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(self.publish_shortcuts(theme, cx))
+                            .child(
+                                segment_group("publish-format-group").children(
+                                    [(false, "TEXT"), (true, "JSON")]
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(|(index, (json, title))| {
+                                            segment(
+                                                ("publish-format", index),
+                                                title,
+                                                self.publish_json == json,
+                                            )
+                                            .on_click(
+                                                cx.listener(move |view, _, _, cx| {
+                                                    view.set_publish_format(json, cx);
+                                                }),
+                                            )
+                                        }),
+                                ),
+                            ),
                     ),
             )
             .child(
@@ -744,9 +848,9 @@ impl Workspace {
                     .h(px((height - 122.0).max(72.0)))
                     .flex()
                     .child(
-                        Input::new(&self.payload_input)
+                        Editor::new(&self.payload_input)
                             .appearance(false)
-                            .focus_bordered(false)
+                            .bordered(false)
                             .size_full()
                             .font_family("Menlo")
                             .text_size(px(12.0)),
@@ -757,39 +861,34 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(segment_group(theme).children((0_u8..=2).map(|qos| {
-                        segment(
-                            ("publish-qos", usize::from(qos)),
-                            ["Q0", "Q1", "Q2"][usize::from(qos)],
-                            self.publish_qos == qos,
-                            theme,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.publish_qos = qos;
-                            cx.notify();
-                        }))
-                    })))
-                    .child(segment_group(theme).child(
-                        segment("publish-retain", "Retain", self.publish_retained, theme).on_click(
-                            cx.listener(|view, _, _, cx| {
+                    .child(
+                        segment_group("publish-qos-group").children((0_u8..=2).map(|qos| {
+                            segment(
+                                ("publish-qos", usize::from(qos)),
+                                ["Q0", "Q1", "Q2"][usize::from(qos)],
+                                self.publish_qos == qos,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.publish_qos = qos;
+                                    cx.notify();
+                                },
+                            ))
+                        })),
+                    )
+                    .child(
+                        segment("publish-retain", "Retain", self.publish_retained)
+                            .icon(if self.publish_retained {
+                                IconName::Check
+                            } else {
+                                IconName::Minus
+                            })
+                            .on_click(cx.listener(|view, _, _, cx| {
                                 view.publish_retained = !view.publish_retained;
                                 cx.notify();
-                            }),
-                        ),
-                    ))
-                    .child(div().flex_1())
-                    .child(
-                        quiet_action("save-shortcut", IconName::Star, "Save Shortcut", theme)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                let draft = view.draft(cx);
-                                if !draft.topic.is_empty()
-                                    && !view.preferences.shortcuts.contains(&draft)
-                                {
-                                    view.preferences.shortcuts.push(draft);
-                                    view.save(cx);
-                                }
                             })),
                     )
+                    .child(div().flex_1())
                     .child(
                         Button::new("send-publish")
                             .small()
@@ -803,99 +902,133 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn shortcut_panel(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let shortcuts = &self.preferences.shortcuts;
+    fn publish_shortcuts(&self, theme: Palette, cx: &mut Context<Self>) -> Div {
+        let view = cx.weak_entity();
         div()
-            .size_full()
             .flex()
-            .flex_col()
+            .items_center()
+            .gap_1()
             .child(
-                div()
-                    .id("shortcut-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .p_2()
-                    .when(shortcuts.is_empty(), |pane| {
-                        pane.child(empty(
-                            theme,
-                            IconName::Asterisk,
-                            "No shortcuts available",
-                            "Add shortcuts in Settings.",
-                        ))
-                    })
-                    .children(shortcuts.iter().enumerate().map(|(index, draft)| {
-                        let value: PublishDraft = draft.clone();
-                        theme
-                            .surface()
-                            .id(("shortcut", index))
-                            .w_full()
-                            .mb_2()
-                            .px_3()
-                            .py_2()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.control))
-                            .child(div().h(px(24.0)).w(px(3.0)).rounded_full().bg(theme.accent))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
+                Button::new("publish-shortcuts")
+                    .debug_selector(|| "mqtt-publish-shortcuts".into())
+                    .small()
+                    .ghost()
+                    .label("Shortcuts")
+                    .dropdown_caret(true)
+                    .dropdown_menu_with_anchor(gpui_kit::Anchor::TopRight, move |menu, _, cx| {
+                        let Some(workspace) = view.upgrade() else {
+                            return menu;
+                        };
+                        let mut menu = menu
+                            .min_w(px(258.0))
+                            .max_w(px(312.0))
+                            .max_h(px(320.0))
+                            .scrollable(true);
+                        let shortcuts = &workspace.read(cx).preferences.shortcuts;
+                        if shortcuts.is_empty() {
+                            menu = menu.label("Use the star to save a shortcut");
+                        }
+                        for (index, draft) in shortcuts.iter().enumerate() {
+                            let topic = draft.topic.clone();
+                            let preview = draft
+                                .payload
+                                .chars()
+                                .take(96)
+                                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                                .collect::<String>();
+                            let qos = draft.qos;
+                            let retained = draft.retained;
+                            let load_view = view.clone();
+                            menu = menu.item(
+                                PopupMenuItem::element({
+                                    let topic = topic.clone();
+                                    move |_, _| {
                                         div()
-                                            .line_clamp(1)
-                                            .text_ellipsis()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(draft.topic.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .line_clamp(1)
-                                            .text_ellipsis()
-                                            .text_size(px(11.0))
-                                            .text_color(theme.muted)
+                                            .debug_selector(|| {
+                                                format!("mqtt-publish-shortcut-{index}")
+                                            })
+                                            .w(px(250.0))
+                                            .py_1()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
                                             .child(
-                                                draft.payload.chars().take(112).collect::<String>(),
-                                            ),
-                                    ),
-                            )
-                            .child(qos_badge(theme, draft.qos, false))
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.load_draft(value.clone(), window, cx)
-                            }))
+                                                div()
+                                                    .min_w_0()
+                                                    .flex_1()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .child(
+                                                        div()
+                                                            .truncate()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .child(topic.clone()),
+                                                    )
+                                                    .when(!preview.trim().is_empty(), |row| {
+                                                        row.child(
+                                                            div()
+                                                                .truncate()
+                                                                .text_size(px(11.0))
+                                                                .text_color(theme.secondary)
+                                                                .child(preview.clone()),
+                                                        )
+                                                    }),
+                                            )
+                                            .child(qos_badge(theme, qos, false))
+                                            .when(retained, |row| {
+                                                row.child(theme.badge("Retain", theme.secondary))
+                                            })
+                                    }
+                                })
+                                .accessibility_label(format!(
+                                    "Load shortcut for {topic}, QoS {qos}"
+                                ))
+                                .on_click(move |_, window, cx| {
+                                    let _ = load_view.update(cx, |view, cx| {
+                                        if let Some(draft) =
+                                            view.preferences.shortcuts.get(index).cloned()
+                                        {
+                                            view.load_draft(draft, window, cx);
+                                        }
+                                    });
+                                }),
+                            );
+                        }
+                        let manage_view = view.clone();
+                        menu.separator().item(
+                            PopupMenuItem::new("Manage shortcuts…")
+                                .icon(IconName::Settings2)
+                                .on_click(move |_, window, cx| {
+                                    let _ = manage_view.update(cx, |view, cx| {
+                                        view.section = SettingsSection::Shortcuts;
+                                        view.navigate(Page::Settings, window, cx);
+                                    });
+                                }),
+                        )
+                    }),
+            )
+            .child(
+                quiet_action("save-shortcut", IconName::Star, "Save shortcut", theme)
+                    .debug_selector(|| "mqtt-save-shortcut".into())
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        let draft = view.draft(cx);
+                        let notification = if draft.topic.trim().is_empty() {
+                            Notification::info("Enter a topic to save this shortcut.")
+                        } else if view.preferences.shortcuts.contains(&draft) {
+                            Notification::info("This shortcut is already saved.")
+                        } else {
+                            view.preferences.shortcuts.push(draft);
+                            view.save(cx);
+                            Notification::success("Shortcut added to Publish.")
+                        };
+                        window.push_notification(notification, cx);
                     })),
             )
-            .child(
-                div()
-                    .h(px(34.0))
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .flex_shrink_0()
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .child(
-                        Button::new("manage-shortcuts")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Settings2)
-                            .label("Manage Shortcuts")
-                            .text_color(theme.muted)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.section = SettingsSection::Shortcuts;
-                                view.navigate(Page::Settings, window, cx);
-                            })),
-                    ),
-            )
-            .into_any_element()
     }
+
     fn copy_button(
         &self,
-        id: impl Into<gpui::ElementId>,
+        id: impl Into<gpui_kit::ElementId>,
         target: &CopyTarget,
         tooltip: &'static str,
         theme: Palette,
@@ -1030,7 +1163,7 @@ struct CodeScroll {
     code: AnyElement,
 }
 
-impl gpui::RenderOnce for CodeScroll {
+impl gpui_kit::RenderOnce for CodeScroll {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let scroll = window.use_keyed_state("payload-scroll", cx, |_, _| ScrollHandle::new());
         let scroll = scroll.read(cx);
@@ -1051,7 +1184,7 @@ impl gpui::RenderOnce for CodeScroll {
     }
 }
 
-fn plain_preview(text: &str, color: gpui::Rgba) -> AnyElement {
+fn plain_preview(text: &str, color: gpui_kit::Rgba) -> AnyElement {
     div()
         .p_2p5()
         .min_w_0()
@@ -1207,7 +1340,7 @@ fn qos_badge(theme: Palette, qos: u8, description: bool) -> Div {
 }
 
 fn quiet_action(
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<gpui_kit::ElementId>,
     icon: IconName,
     tooltip: &'static str,
     theme: Palette,
@@ -1228,56 +1361,19 @@ fn caption(theme: Palette, label: &'static str) -> Div {
         .child(label)
 }
 
-fn segment_group(theme: Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(1.0))
-        .p(px(2.0))
-        .rounded(px(6.0))
-        .bg(theme.input)
+fn segment_group(id: &'static str) -> ButtonGroup {
+    ButtonGroup::new(id).small()
 }
 
-fn segment(
-    id: impl Into<gpui::ElementId>,
-    label: &'static str,
-    selected: bool,
-    theme: Palette,
-) -> gpui::Stateful<Div> {
-    div()
-        .id(id)
-        .px(px(7.0))
-        .h(px(21.0))
-        .flex()
-        .items_center()
-        .rounded(px(4.0))
-        .cursor_pointer()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(11.0))
-        .bg(if selected {
-            theme.selected
-        } else {
-            theme.input
-        })
-        .text_color(if selected {
-            theme.primary
-        } else {
-            theme.secondary
-        })
-        .hover(|style| {
-            style.bg(if selected {
-                theme.selected
-            } else {
-                theme.control
-            })
-        })
-        .child(label)
+fn segment(id: impl Into<gpui_kit::ElementId>, label: &'static str, selected: bool) -> Button {
+    selection_button(id, label, selected).debug_selector(|| format!("mqtt-segment-{label}"))
 }
 
 fn centered_empty(theme: Palette, icon: IconName, title: &'static str, text: &'static str) -> Div {
     div()
         .size_full()
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
         .child(empty(theme, icon, title, text))

@@ -1,14 +1,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{
+use gpui_kit::component::{
+    ActiveTheme, Theme, ThemeMode,
+    input::{EditorState, InputEvent, InputState},
+    slider::{SliderEvent, SliderState},
+};
+use gpui_kit::{
     App, AppContext, Context, Entity, FocusHandle, ScrollStrategy, SharedString, Subscription,
     UniformListScrollHandle, Window,
-};
-use gpui_component::{
-    ActiveTheme, Theme, ThemeMode,
-    input::{InputEvent, InputState},
-    slider::{SliderEvent, SliderState},
 };
 use mqtt_monitor::ConnectionState;
 use tokio::sync::Notify;
@@ -45,23 +45,22 @@ pub struct Workspace {
     pub tree_scroll: UniformListScrollHandle,
     pub tree_cursor: Option<u32>,
     pub topic_input: Entity<InputState>,
-    pub payload_input: Entity<InputState>,
+    pub payload_input: Entity<EditorState>,
     pub animation_speed: Entity<SliderState>,
     pub rate_samples: Entity<SliderState>,
     pub publish_qos: u8,
     pub publish_retained: bool,
     pub payload_bytes: bool,
     pub payload_open: bool,
+    pub(crate) message_history_open: bool,
+    pub(crate) history_scroll: UniformListScrollHandle,
     pub(crate) inspector_copy: InspectorCopy,
     pub publish_json: bool,
     pub section: SettingsSection,
     pub editor: Option<Editor>,
     pub chart_form_subscriptions: Vec<Subscription>,
     pub notice: Option<(String, bool)>,
-    pub confirm_clear: bool,
-    pub dragging_split: bool,
     pub panel_resize: Option<PanelResize>,
-    pub confirm_delete_broker: Option<usize>,
     pub dashboard: Dashboard,
     pub focus: FocusHandle,
     pub route_started: Option<Instant>,
@@ -100,15 +99,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
         store: Option<PreferenceStore>,
-        preferences: Preferences,
+        mut preferences: Preferences,
         notice: Option<(String, bool)>,
     ) -> Self {
+        preferences.merge_inspector_panels();
+        let [detail, _, publish, _] = preferences
+            .last_panels
+            .unwrap_or(preferences.default_panels);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search…"));
         let settings_search = cx.new(|cx| InputState::new(window, cx).placeholder("Find settings"));
         let topic = cx.new(|cx| InputState::new(window, cx).placeholder("example/topic"));
         let payload = cx.new(|cx| {
-            InputState::new(window, cx)
-                .code_editor("plain_text")
+            EditorState::new(window, cx)
+                .language("text")
                 .searchable(false)
                 .placeholder("Hello world")
         });
@@ -152,14 +155,18 @@ impl Workspace {
                 }
             }),
             cx.subscribe(&slider, |view: &mut Self, _, event: &SliderEvent, cx| {
-                let SliderEvent::Change(value) = event;
+                let SliderEvent::Change(value) = event else {
+                    return;
+                };
                 view.preferences.animation_speed = value.start() as u8;
                 view.save(cx);
             }),
             cx.subscribe(
                 &rate_samples,
                 |view: &mut Self, _, event: &SliderEvent, cx| {
-                    let SliderEvent::Change(value) = event;
+                    let SliderEvent::Change(value) = event else {
+                        return;
+                    };
                     view.preferences.rate_samples = value.start() as u8;
                     view.monitor.detail = None;
                     view.monitor.historical = None;
@@ -169,7 +176,7 @@ impl Workspace {
             ),
         ];
         let focus = cx.focus_handle();
-        focus.focus(window);
+        focus.focus(window, cx);
         let mut inactive_monitors: Vec<_> = (0..preferences.brokers.len())
             .map(|_| {
                 Some(Monitor::new(
@@ -185,11 +192,7 @@ impl Workspace {
             monitor: Monitor::new(preferences.default_scope, preferences.default_match),
             inactive_monitors,
             connection_states: vec![ConnectionState::Disconnected; preferences.brokers.len()],
-            panels: PanelMotion::new(
-                preferences
-                    .last_panels
-                    .unwrap_or(preferences.default_panels),
-            ),
+            panels: PanelMotion::new([detail, publish]),
             payload_bytes: preferences.default_payload_bytes,
             publish_qos: preferences.default_publish_qos,
             preferences,
@@ -205,16 +208,15 @@ impl Workspace {
             rate_samples,
             publish_retained: false,
             payload_open: true,
+            message_history_open: false,
+            history_scroll: UniformListScrollHandle::new(),
             inspector_copy: InspectorCopy::default(),
             publish_json: false,
             section: SettingsSection::Interface,
             editor: None,
             chart_form_subscriptions: Vec::new(),
             notice,
-            confirm_clear: false,
-            dragging_split: false,
             panel_resize: None,
-            confirm_delete_broker: None,
             dashboard: Dashboard::default(),
             focus,
             route_started: None,
@@ -300,8 +302,9 @@ impl Workspace {
                         view.connection_states = states;
                         cx.notify();
                     }
-                    let should_fetch_history =
-                        view.page == Page::Monitor && view.panels.is_open(Panel::History);
+                    let should_fetch_history = view.page == Page::Monitor
+                        && view.panels.is_open(Panel::Detail)
+                        && view.message_history_open;
                     (
                         view.monitor.request(
                             should_fetch_history,
@@ -417,6 +420,7 @@ impl Workspace {
                     self.inspector_copy.begin();
                     self.dashboard.reset();
                     self.tree_cursor = None;
+                    self.reset_message_history();
                     self.reset_topic_scroll();
                 }
                 self.notice = None;
@@ -460,6 +464,7 @@ impl Workspace {
             self.monitor.restart_outline();
         }
         self.tree_cursor = None;
+        self.reset_message_history();
         self.dashboard.reset();
         self.preferences.active = index;
         self.reset_topic_scroll();
@@ -491,30 +496,47 @@ impl Workspace {
             self.preferences.accent_color,
             self.preferences.theme_preset,
         );
-        let colors = &mut Theme::global_mut(cx).colors;
-        colors.background = palette.background.into();
-        colors.foreground = palette.primary.into();
-        colors.popover = palette.surface.into();
-        colors.popover_foreground = palette.primary.into();
-        colors.border = palette.border.into();
-        colors.input = palette.border.into();
-        colors.muted_foreground = palette.muted.into();
-        colors.muted = palette.pane.into();
-        colors.secondary = palette.control.into();
-        colors.secondary_foreground = palette.primary.into();
-        colors.secondary_hover = palette.selected.into();
-        colors.secondary_active = palette.selected.into();
-        colors.accent = palette.control.into();
-        colors.accent_foreground = palette.primary.into();
-        colors.primary = palette.accent_fill.into();
-        colors.primary_foreground = palette.on_accent.into();
-        colors.primary_hover = palette.accent.into();
-        colors.primary_active = palette.accent_fill.into();
-        colors.ring = palette.accent.into();
-        colors.slider_bar = palette.accent.into();
-        colors.slider_thumb = palette.accent.into();
-        colors.switch = palette.control.into();
-        colors.switch_thumb = gpui::rgb(0xf6f7fa).into();
+        Theme::update(cx, |theme| {
+            let colors = &mut theme.colors;
+            colors.background = palette.background.into();
+            colors.foreground = palette.primary.into();
+            colors.popover = palette.surface.into();
+            colors.popover_foreground = palette.primary.into();
+            colors.border = palette.border.into();
+            colors.input = palette.border.into();
+            colors.muted_foreground = palette.muted.into();
+            colors.muted = palette.pane.into();
+            colors.secondary = palette.control.into();
+            colors.secondary_foreground = palette.primary.into();
+            colors.secondary_hover = palette.selected.into();
+            colors.secondary_active = palette.selected.into();
+            colors.accent = palette.control.into();
+            colors.accent_foreground = palette.primary.into();
+            colors.primary = palette.accent_fill.into();
+            colors.primary_foreground = palette.on_accent.into();
+            colors.primary_hover = palette.accent.into();
+            colors.primary_active = palette.accent_fill.into();
+            colors.button = palette.control.into();
+            colors.button_hover = palette.selected.into();
+            colors.button_active = palette.selected.into();
+            colors.button_foreground = palette.primary.into();
+            colors.button_primary = palette.accent_fill.into();
+            colors.button_primary_hover = palette.accent.into();
+            colors.button_primary_active = palette.accent_fill.into();
+            colors.button_primary_foreground = palette.on_accent.into();
+            colors.button_secondary = palette.control.into();
+            colors.button_secondary_hover = palette.selected.into();
+            colors.button_secondary_active = palette.selected.into();
+            colors.button_secondary_foreground = palette.primary.into();
+            colors.list_active = palette.selected.into();
+            colors.list_active_border = palette.accent.into();
+            colors.list_hover = palette.control.into();
+            colors.ring = palette.accent.into();
+            colors.slider_bar = palette.accent.into();
+            colors.slider_thumb = palette.accent.into();
+            colors.switch = palette.control.into();
+            colors.switch_thumb = gpui_kit::rgb(0xf6f7fa).into();
+        });
     }
 
     pub fn select_settings_section(
@@ -526,7 +548,6 @@ impl Workspace {
         self.section = section;
         self.editor = None;
         self.chart_form_subscriptions.clear();
-        self.confirm_delete_broker = None;
         self.notice = None;
         if matches!(
             section,
@@ -558,10 +579,8 @@ impl Workspace {
             self.editor = None;
             self.panel_resize = None;
             self.chart_form_subscriptions.clear();
-            self.confirm_clear = false;
-            self.confirm_delete_broker = None;
             self.route_started = self.preferences.animations.then(Instant::now);
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
             cx.notify();
         }
     }
@@ -595,13 +614,18 @@ impl Workspace {
             Instant::now(),
         );
         if changed && let Some(last) = &mut self.preferences.last_panels {
-            last[panel.index()] = open;
+            last[panel.preference_index()] = open;
             self.save(cx);
         }
-        if open && matches!(panel, Panel::Detail | Panel::History) {
+        if open && panel == Panel::Detail {
             self.refresh_monitor();
         }
         cx.notify();
+    }
+
+    pub(crate) fn reset_message_history(&mut self) {
+        self.message_history_open = false;
+        self.history_scroll = UniformListScrollHandle::new();
     }
 
     pub fn draft(&self, cx: &App) -> PublishDraft {
@@ -626,7 +650,7 @@ impl Workspace {
     pub fn set_publish_format(&mut self, json: bool, cx: &mut Context<Self>) {
         self.publish_json = json;
         self.payload_input.update(cx, |input, cx| {
-            input.set_highlighter(if json { "json" } else { "plain_text" }, cx);
+            input.set_highlighter(if json { "json" } else { "text" }, cx);
         });
         cx.notify();
     }
@@ -709,7 +733,10 @@ impl Workspace {
         };
         let toggle = route && row.has_children;
         self.tree_cursor = Some(id);
-        self.tree_focus.focus(window);
+        self.tree_focus.focus(window, cx);
+        if self.monitor.selected != Some(id) {
+            self.reset_message_history();
+        }
         self.monitor.select(Some(id));
         if toggle {
             self.monitor.toggle_branch(id);
@@ -790,5 +817,448 @@ impl Workspace {
         value: impl Into<SharedString>,
     ) -> Entity<InputState> {
         cx.new(|cx| InputState::new(window, cx).default_value(value))
+    }
+}
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+    use gpui_kit::{TestAppContext, base::Root, component::WindowExt};
+
+    #[gpui_kit::test]
+    fn publish_can_save_and_load_a_shortcut_from_its_menu(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let draft = PublishDraft {
+            topic: "test/shortcut".into(),
+            payload: r#"{"value":42}"#.into(),
+            qos: 2,
+            retained: true,
+        };
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let mut preferences = Preferences::default();
+            preferences.startup_connection = crate::preferences::StartupConnection::Disconnected;
+            preferences.last_panels = Some([false, true, false, true]);
+            preferences.animations = false;
+            let view =
+                cx.new(|cx| Workspace::from_preferences(window, cx, None, preferences, None));
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.expect("workspace initialized");
+        assert!(workspace.read_with(cx, |view, _| view.panels.is_open(Panel::Publish)));
+        assert!(workspace.read_with(cx, |view, _| view.panels.is_open(Panel::Detail)));
+        workspace.update(cx, |view, cx| view.show_panel(Panel::Detail, false, cx));
+
+        cx.update(|window, cx| {
+            workspace.update(cx, |view, cx| view.load_draft(draft.clone(), window, cx));
+            window.draw(cx).clear(cx);
+        });
+        let save = cx
+            .debug_bounds("mqtt-save-shortcut")
+            .expect("save star is visible");
+        cx.simulate_click(save.center(), Default::default());
+        assert!(workspace.read_with(cx, |view, _| view.preferences.shortcuts == [draft.clone()]));
+
+        cx.update(|window, cx| {
+            workspace.update(cx, |view, cx| {
+                view.load_draft(PublishDraft::default(), window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        let menu = cx
+            .debug_bounds("mqtt-publish-shortcuts")
+            .expect("shortcuts menu is visible");
+        cx.simulate_click(menu.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let shortcut = cx
+            .debug_bounds("mqtt-publish-shortcut-0")
+            .expect("saved shortcut is in the menu");
+        cx.simulate_click(shortcut.center(), Default::default());
+        assert!(workspace.read_with(cx, |view, cx| view.draft(cx) == draft));
+    }
+
+    #[gpui_kit::test]
+    fn workspace_preserves_drafts_and_theme_across_navigation(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let window = cx.add_window(|window, cx| {
+            let mut preferences = Preferences::default();
+            preferences.startup_connection = crate::preferences::StartupConnection::Disconnected;
+            preferences.animations = false;
+            let view =
+                cx.new(|cx| Workspace::from_preferences(window, cx, None, preferences, None));
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.expect("workspace initialized");
+        cx.update_window(window.into(), |_, window, cx| {
+            workspace.update(cx, |view, cx| {
+                let draft = PublishDraft {
+                    topic: "test/topic".into(),
+                    payload: "{\n  \"value\": 42\n}".into(),
+                    qos: 1,
+                    retained: true,
+                };
+                view.load_draft(draft.clone(), window, cx);
+                view.set_publish_format(true, cx);
+                view.monitor.outline = Arc::from([
+                    mqtt_monitor::TopicOutlineRow {
+                        id: 1,
+                        depth: 0,
+                        label: Arc::from("sensors"),
+                        expanded: true,
+                        has_children: true,
+                    },
+                    mqtt_monitor::TopicOutlineRow {
+                        id: 2,
+                        depth: 1,
+                        label: Arc::from("temperature"),
+                        expanded: false,
+                        has_children: false,
+                    },
+                ]);
+                view.monitor.selected = Some(2);
+                view.monitor.history = Some(mqtt_monitor::HistoryPreview {
+                    revision: 1,
+                    visible_limit: 10,
+                    entries: vec![mqtt_monitor::HistoryPreviewEntry {
+                        message: mqtt_monitor::HistoryEntry {
+                            sequence: 3,
+                            topic_sequence: 2,
+                            received_at_ms: 1_700_000_000_000,
+                            payload_size: 2,
+                            qos: mqtt_monitor::QoS::AtLeastOnce,
+                            retained: false,
+                        },
+                        preview: Some("23".into()),
+                        payload_available: true,
+                    }],
+                });
+                view.message_history_open = true;
+                view.show_panel(Panel::Detail, true, cx);
+                assert!(view.draft(cx) == draft);
+                let theme = Theme::global(cx);
+                assert_eq!(theme.tokens.primary.color, theme.colors.primary);
+                assert_eq!(
+                    theme.tokens.button_primary.color,
+                    theme.colors.button_primary
+                );
+            });
+            window.refresh();
+            window.draw(cx).clear(cx);
+            workspace.update(cx, |view, cx| view.navigate(Page::Settings, window, cx));
+            for section in [
+                SettingsSection::Interface,
+                SettingsSection::Topics,
+                SettingsSection::Inspector,
+                SettingsSection::Monitoring,
+                SettingsSection::Brokers,
+                SettingsSection::Dashboard,
+                SettingsSection::Variables,
+                SettingsSection::Shortcuts,
+                SettingsSection::Advanced,
+                SettingsSection::About,
+            ] {
+                workspace.update(cx, |view, cx| {
+                    view.select_settings_section(section, window, cx);
+                });
+                window.refresh();
+                window.draw(cx).clear(cx);
+            }
+            workspace.update(cx, |view, cx| {
+                view.select_settings_section(SettingsSection::Brokers, window, cx);
+                view.edit_broker(Some(0), None, window, cx);
+            });
+            window.refresh();
+            window.draw(cx).clear(cx);
+            workspace.update(cx, |view, cx| {
+                view.navigate(Page::Dashboard, window, cx);
+                view.edit_chart(None, None, window, cx);
+            });
+            window.refresh();
+            window.draw(cx).clear(cx);
+            assert!(window.has_active_dialog(cx));
+            window.close_dialog(cx);
+            workspace.update(cx, |view, cx| {
+                view.cancel_settings_editor(cx);
+                view.navigate(Page::Monitor, window, cx);
+                assert_eq!(
+                    view.payload_input.read(cx).value().as_ref(),
+                    "{\n  \"value\": 42\n}"
+                );
+            });
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn kit_rows_select_topics_and_history(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let mut preferences = Preferences::default();
+            preferences.startup_connection = crate::preferences::StartupConnection::Disconnected;
+            preferences.animations = false;
+            preferences.default_panels = [true, true, false, false];
+            let view = cx.new(|cx| {
+                let mut view = Workspace::from_preferences(window, cx, None, preferences, None);
+                view.monitor.outline = Arc::from([
+                    mqtt_monitor::TopicOutlineRow {
+                        id: 2,
+                        depth: 0,
+                        label: Arc::from("temperature"),
+                        expanded: false,
+                        has_children: false,
+                    },
+                    mqtt_monitor::TopicOutlineRow {
+                        id: 3,
+                        depth: 0,
+                        label: Arc::from("humidity"),
+                        expanded: false,
+                        has_children: false,
+                    },
+                ]);
+                view
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.expect("workspace initialized");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let empty = cx
+            .debug_bounds("mqtt-empty-No topic selected")
+            .expect("empty inspector is visible");
+        assert!(
+            empty.size.width > gpui_kit::px(100.0),
+            "empty inspector text needs room to wrap"
+        );
+        let row = cx
+            .debug_bounds("mqtt-topic-row-2")
+            .expect("topic is visible");
+        assert!(row.size.width > gpui_kit::px(100.0));
+        assert!(row.size.height > gpui_kit::px(20.0));
+        cx.simulate_click(row.center(), Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |view, _| view.monitor.selected),
+            Some(2)
+        );
+
+        let next_row = cx
+            .debug_bounds("mqtt-topic-row-3")
+            .expect("second topic is visible");
+        let comfortable_spacing = next_row.origin.y - row.origin.y;
+        workspace.update(cx, |view, cx| {
+            view.preferences.compact_rows = true;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let compact_selected = cx.debug_bounds("mqtt-topic-row-2").unwrap();
+        let compact_next = cx.debug_bounds("mqtt-topic-row-3").unwrap();
+        let compact_spacing = compact_next.origin.y - compact_selected.origin.y;
+        assert_eq!(compact_spacing, gpui_kit::px(24.0));
+        assert!(comfortable_spacing - compact_spacing >= gpui_kit::px(12.0));
+        assert_eq!(compact_selected.size.height, compact_next.size.height);
+        assert_eq!(compact_selected.size.height, gpui_kit::px(20.0));
+
+        workspace.update(cx, |view, _| {
+            view.monitor.history = Some(mqtt_monitor::HistoryPreview {
+                revision: 1,
+                visible_limit: 10,
+                entries: [3_u64, 2]
+                    .into_iter()
+                    .map(|sequence| mqtt_monitor::HistoryPreviewEntry {
+                        message: mqtt_monitor::HistoryEntry {
+                            sequence,
+                            topic_sequence: sequence,
+                            received_at_ms: 1_700_000_000_000,
+                            payload_size: 2,
+                            qos: mqtt_monitor::QoS::AtLeastOnce,
+                            retained: false,
+                        },
+                        preview: Some("23".into()),
+                        payload_available: true,
+                    })
+                    .collect(),
+            });
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let history_tab = cx
+            .debug_bounds("mqtt-message-history-tab")
+            .expect("history tab is visible in Message Detail");
+        cx.simulate_click(history_tab.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let history = cx
+            .debug_bounds("mqtt-history-message-2")
+            .expect("history is visible");
+        assert!(history.size.width > gpui_kit::px(100.0));
+        cx.simulate_click(history.center(), Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |view, _| view.monitor.history_sequence),
+            Some(2)
+        );
+
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let latest = cx
+            .debug_bounds("mqtt-show-latest-message")
+            .expect("selecting a history row opens Message with a way back to live data");
+        cx.simulate_click(latest.center(), Default::default());
+        assert!(workspace.read_with(cx, |view, _| view.monitor.history_sequence.is_none()));
+        workspace.update(cx, |view, cx| view.show_panel(Panel::Publish, true, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let handle = cx
+            .debug_bounds("mqtt-panel-divider-1")
+            .expect("panel divider is visible");
+        let before = workspace.read_with(cx, |view, _| view.panels.sample(Instant::now()).0);
+        let start = handle.center();
+        cx.simulate_mouse_down(start, gpui_kit::MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(
+            start + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(30.0)),
+            gpui_kit::MouseButton::Left,
+            Default::default(),
+        );
+        cx.simulate_mouse_up(start, gpui_kit::MouseButton::Left, Default::default());
+        let after = workspace.read_with(cx, |view, _| view.panels.sample(Instant::now()).0);
+        assert_ne!(before, after, "dragging the Kit handle resizes the panels");
+
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let pane = cx
+            .debug_bounds("mqtt-topic-pane")
+            .expect("topic pane is visible");
+        let split_start = gpui_kit::point(pane.right(), pane.center().y);
+        let split_before = workspace.read_with(cx, |view, _| view.preferences.split_fraction);
+        cx.simulate_mouse_down(split_start, gpui_kit::MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(
+            split_start + gpui_kit::point(gpui_kit::px(10.0), gpui_kit::px(0.0)),
+            gpui_kit::MouseButton::Left,
+            Default::default(),
+        );
+        cx.simulate_mouse_move(
+            split_start + gpui_kit::point(gpui_kit::px(40.0), gpui_kit::px(0.0)),
+            gpui_kit::MouseButton::Left,
+            Default::default(),
+        );
+        cx.simulate_mouse_up(
+            split_start + gpui_kit::point(gpui_kit::px(40.0), gpui_kit::px(0.0)),
+            gpui_kit::MouseButton::Left,
+            Default::default(),
+        );
+        let split_after = workspace.read_with(cx, |view, _| view.preferences.split_fraction);
+        assert_ne!(
+            split_before, split_after,
+            "dragging the Kit split persists its position"
+        );
+
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let json = cx
+            .debug_bounds("mqtt-segment-JSON")
+            .expect("publish JSON format is visible");
+        cx.simulate_click(json.center(), Default::default());
+        assert!(workspace.read_with(cx, |view, _| view.publish_json));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let qos = cx
+            .debug_bounds("mqtt-segment-Q2")
+            .expect("publish QoS is visible");
+        cx.simulate_click(qos.center(), Default::default());
+        assert_eq!(workspace.read_with(cx, |view, _| view.publish_qos), 2);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let retain = cx
+            .debug_bounds("mqtt-segment-Retain")
+            .expect("retain control is visible");
+        cx.simulate_click(retain.center(), Default::default());
+        assert!(workspace.read_with(cx, |view, _| view.publish_retained));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let retain = cx.debug_bounds("mqtt-segment-Retain").unwrap();
+        cx.simulate_click(retain.center(), Default::default());
+        assert!(!workspace.read_with(cx, |view, _| view.publish_retained));
+
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let clear = cx
+            .debug_bounds("mqtt-clear-topics")
+            .expect("clear button is visible");
+        cx.simulate_click(clear.center(), Default::default());
+        assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+        cx.simulate_keystrokes("escape");
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert_eq!(
+            workspace.read_with(cx, |view, _| view.monitor.outline.len()),
+            2
+        );
+
+        cx.update(|window, cx| {
+            workspace.update(cx, |view, cx| {
+                view.navigate(Page::Settings, window, cx);
+                view.select_settings_section(SettingsSection::Brokers, window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        let broker = cx
+            .debug_bounds("mqtt-broker-profile-0")
+            .expect("broker row is visible");
+        cx.simulate_click(broker.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        for (tab, label) in [
+            ("mqtt-broker-tab-0", "mqtt-broker-tab-label-0"),
+            ("mqtt-broker-tab-1", "mqtt-broker-tab-label-1"),
+            ("mqtt-broker-tab-2", "mqtt-broker-tab-label-2"),
+        ] {
+            let tab = cx.debug_bounds(tab).expect("broker tab is visible");
+            let label = cx
+                .debug_bounds(label)
+                .expect("broker tab label is rendered");
+            assert!(label.size.width > gpui_kit::px(30.0));
+            assert!(label.left() >= tab.left() && label.right() <= tab.right());
+            assert!(label.top() >= tab.top() && label.bottom() <= tab.bottom());
+        }
+        let security = cx
+            .debug_bounds("mqtt-broker-tab-1")
+            .expect("security tab is visible");
+        cx.simulate_click(security.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("mqtt-broker-security").is_some());
+        let subscriptions = cx
+            .debug_bounds("mqtt-broker-tab-2")
+            .expect("subscriptions tab is visible");
+        cx.simulate_click(subscriptions.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("mqtt-broker-subscriptions").is_some());
+        let subscription = cx
+            .debug_bounds("mqtt-broker-subscription-0")
+            .expect("subscription row is visible");
+        cx.simulate_click(subscription.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("mqtt-broker-subscription-editor").is_some());
+
+        cx.update(|window, cx| {
+            workspace.update(cx, |view, cx| {
+                view.cancel_settings_editor(cx);
+                view.store_chart(ChartSource::default(), None);
+                view.select_settings_section(SettingsSection::Dashboard, window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        let chart = cx
+            .debug_bounds("mqtt-settings-chart-0")
+            .expect("chart row is visible in settings");
+        cx.simulate_click(chart.center(), Default::default());
+        assert!(workspace.read_with(cx, |view, _| matches!(view.editor, Some(Editor::Chart(_)))));
+
+        cx.update(|window, cx| {
+            workspace.update(cx, |view, cx| {
+                view.cancel_settings_editor(cx);
+                view.navigate(Page::Dashboard, window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        let chart = cx
+            .debug_bounds("mqtt-dashboard-chart-0")
+            .expect("chart card is visible on the dashboard");
+        cx.simulate_click(chart.center(), Default::default());
+        assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+        cx.simulate_keystrokes("escape");
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(workspace.read_with(cx, |view, _| view.editor.is_none()));
     }
 }

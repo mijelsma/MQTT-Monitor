@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use gpui::{HighlightStyle, StyledText};
+use gpui_kit::{HighlightStyle, StyledText};
 
 use crate::theme::Palette;
 

@@ -2,23 +2,24 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{
-    AnyElement, Context, FontWeight, Hsla, PathBuilder, Rgba, Window, canvas, div, point,
-    prelude::*, px,
-};
-use gpui_component::{
-    IconName, PixelsExt, Sizable,
+use gpui_kit::component::{
+    IconName, Sizable,
     button::{Button, ButtonVariants},
     menu::{DropdownMenu, PopupMenuItem},
+    plot::{
+        Curve, Grid,
+        shape::{Bar, Line},
+    },
 };
+use gpui_kit::{AnyElement, Context, FontWeight, Hsla, Rgba, Window, canvas, div, prelude::*, px};
 use mqtt_monitor::MonitorSession;
 use serde_json::Value;
 
 use crate::preferences::{ChartSource, ChartStyle, ChartWindow};
-use crate::settings::{Editor, SettingsSection};
+use crate::settings::SettingsSection;
 use crate::theme::Palette;
 use crate::workspace::{Page, Workspace};
-use crate::workspace_view::{toolbar_action, window_drag_area, window_toolbar};
+use crate::workspace_view::{empty, toolbar_action, window_drag_area, window_toolbar};
 
 #[derive(Default)]
 pub struct Dashboard {
@@ -231,7 +232,7 @@ impl Workspace {
             .flex_col()
             .min_h_0()
             .child(
-                window_toolbar(theme)
+                window_toolbar("dashboard-toolbar", theme)
                     .gap_2()
                     .child(
                         Button::new("dashboard-back")
@@ -241,17 +242,37 @@ impl Workspace {
                             .tooltip("Back to Monitor")
                             .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx))),
                     )
-                    .child(window_drag_area("dashboard-window-drag").flex_1())
-                    .child(
-                        theme.surface().h(px(36.0)).px_2().flex().items_center().gap_1()
-                            .child(div().size(px(19.0)).rounded(px(5.0)).bg(Hsla::from(theme.accent).opacity(0.17))
-                                .flex().items_center().justify_center()
-                                .child(theme.icon(IconName::ChartPie, theme.accent).size(px(12.0))),
+                    .content(window_drag_area("dashboard-window-drag").flex_1())
+                    .content(
+                        theme
+                            .surface()
+                            .h(px(36.0))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .size(px(19.0))
+                                    .rounded(px(5.0))
+                                    .bg(Hsla::from(theme.accent).opacity(0.17))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        theme.icon(IconName::ChartPie, theme.accent).size(px(12.0)),
+                                    ),
                             )
-                            .child(div().max_w(px(112.0)).truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM)
-                                .child(self.preferences.broker().name.clone())),
+                            .child(
+                                div()
+                                    .max_w(px(112.0))
+                                    .truncate()
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(self.preferences.broker().name.clone()),
+                            ),
                     )
-                    .child(
+                    .content(
                         Button::new("dashboard-window")
                             .small()
                             .outline()
@@ -277,84 +298,79 @@ impl Workspace {
                     )
                     .when(!charts.is_empty(), |bar| {
                         bar.child(
-                            Button::new("dashboard-pause").small().outline()
-                                .label(if self.dashboard.paused { "Resume" } else { "Pause" })
+                            Button::new("dashboard-pause")
+                                .small()
+                                .outline()
+                                .label(if self.dashboard.paused {
+                                    "Resume"
+                                } else {
+                                    "Pause"
+                                })
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.dashboard.paused = !view.dashboard.paused;
                                     cx.notify();
                                 })),
                         )
-                        .child(toolbar_action(theme, "dashboard-add", IconName::Plus, "Add chart", cx)
-                            .on_click(cx.listener(|view, _, window, cx| view.edit_chart(None, None, window, cx))))
+                        .child(
+                            toolbar_action(theme, "dashboard-add", IconName::Plus, "Add chart", cx)
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    view.edit_chart(None, None, window, cx)
+                                })),
+                        )
                     })
                     .child(
-                        toolbar_action(theme, "dashboard-settings", IconName::Settings2, "Dashboard settings", cx)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.section = SettingsSection::Dashboard;
-                                view.navigate(Page::Settings, window, cx);
-                            })),
+                        toolbar_action(
+                            theme,
+                            "dashboard-settings",
+                            IconName::Settings2,
+                            "Dashboard settings",
+                            cx,
+                        )
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.section = SettingsSection::Dashboard;
+                            view.navigate(Page::Settings, window, cx);
+                        })),
                     ),
             )
             .child(if charts.is_empty() {
-                div().flex_1().min_h_0().flex().flex_col().justify_center().items_center().gap_3()
-                    .child(
-                        div().size(px(64.0)).rounded(px(13.0)).flex().items_center().justify_center()
-                            .bg(Hsla::from(theme.success).opacity(0.09))
-                            .border_1().border_color(Hsla::from(theme.success).opacity(0.12))
-                            .child(theme.icon(IconName::ChartPie, theme.success).size(px(25.0))),
-                    )
-                    .child(div().text_size(px(16.0)).font_weight(FontWeight::BOLD).child("No graphs yet"))
-                    .child(div().max_w(px(232.0)).text_center().text_color(theme.secondary)
-                        .child("Pin a numeric value from the topic viewer to start tracking it here."))
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .items_center()
+                    .gap_3()
+                    .child(empty(
+                        theme,
+                        IconName::ChartPie,
+                        "No graphs yet",
+                        "Pin a numeric value from the topic viewer to start tracking it here.",
+                    ))
                     .child(self.add_chart_button("dashboard-empty-add", cx))
                     .into_any_element()
             } else {
-                div().id("dashboard-scroll").flex_1().min_h_0().overflow_y_scroll()
+                div()
+                    .id("dashboard-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .child(div().p_2().flex().flex_col().gap_2().children(
                         charts.chunks(columns).enumerate().map(|(row, sources)| {
-                            div().w_full().flex().gap_2()
+                            div()
+                                .w_full()
+                                .flex()
+                                .gap_2()
                                 .children(sources.iter().enumerate().map(|(column, source)| {
                                     let index = row * columns + column;
                                     self.dashboard_card(theme, source, index, extent, cx)
                                 }))
-                                .children((sources.len()..columns).map(|_| div().min_w_0().flex_1()))
+                                .children(
+                                    (sources.len()..columns).map(|_| div().min_w_0().flex_1()),
+                                )
                         }),
                     ))
                     .into_any_element()
-            })
-            .when(matches!(self.editor, Some(Editor::Chart(_))), |view| {
-                view.child(
-                    div()
-                        .id("dashboard-editor-overlay")
-                        .absolute()
-                        .inset_0()
-                        .bg(gpui::black().opacity(0.54))
-                        .flex()
-                        .justify_center()
-                        .items_center()
-                        .occlude()
-                        .child(
-                            div()
-                                .id("dashboard-chart-editor")
-                                .w(px(530.0))
-                                .max_w(gpui::relative(0.94))
-                                .max_h(gpui::relative(0.96))
-                                .flex()
-                                .flex_col()
-                                .rounded(px(11.0))
-                                .bg(theme.background)
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .id("dashboard-chart-editor-scroll")
-                                        .min_h_0()
-                                        .overflow_y_scroll()
-                                        .p_4()
-                                        .child(self.editor_view(theme, cx)),
-                                )
-                                .child(self.editor_footer(theme, 16.0, cx)),
-                        ),
-                )
             })
             .into_any_element()
     }
@@ -432,13 +448,22 @@ impl Workspace {
                 .into_any_element()
         };
         theme
-            .surface()
+            .edit_target(("dashboard-chart", index), format!("Edit {}", source.title))
+            .debug_selector(|| format!("mqtt-dashboard-chart-{index}"))
+            .rounded(px(11.0))
+            .bg(theme.surface)
+            .border_1()
+            .border_color(theme.border)
             .p_2()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
+            .items_stretch()
             .gap_2()
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.edit_chart(Some(index), Some(editing.clone()), window, cx);
+            }))
             .child(
                 div()
                     .w_full()
@@ -470,17 +495,6 @@ impl Workspace {
                                         value.child(source.unit.clone())
                                     }),
                             ),
-                    )
-                    .child(
-                        Button::new(("dashboard-edit", index))
-                            .small()
-                            .ghost()
-                            .icon(IconName::EllipsisVertical)
-                            .tooltip("Edit chart")
-                            .text_color(theme.muted)
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.edit_chart(Some(index), Some(editing.clone()), window, cx);
-                            })),
                     ),
             )
             .child(graph)
@@ -568,55 +582,60 @@ fn plot(
     style: ChartStyle,
     extent: TimeExtent,
     (minimum, maximum): (f64, f64),
-) -> impl gpui::Styled + IntoElement {
+) -> impl gpui_kit::Styled + IntoElement {
     canvas(
         |bounds, _, _| bounds,
-        move |_, bounds, window, _| {
+        move |_, bounds, window, cx| {
             let duration = extent.end.saturating_sub(extent.start).max(1);
             let scale = minimum.abs().max(maximum.abs()).max(1.0);
             let low = minimum / scale;
             let range = (maximum / scale - low).max(f64::EPSILON);
             let width = (bounds.size.width.as_f32() - 12.0).max(1.0);
             let height = (bounds.size.height.as_f32() - 12.0).max(1.0);
-            let y_value = |value| {
-                bounds.origin.y + px(6.0 + height * (1.0 - (value / scale - low) / range) as f32)
-            };
-            let mut line =
-                PathBuilder::stroke(px(if style == ChartStyle::Bars { 4.0 } else { 1.8 }));
-            let mut active = false;
-            for (time, value) in data {
-                let Some(value) = value else {
-                    active = false;
-                    continue;
-                };
-                let x = if extent.start == extent.end {
-                    width * 0.5
-                } else {
-                    width * time.saturating_sub(extent.start) as f32 / duration as f32
-                };
-                let at = point(bounds.origin.x + px(6.0 + x), y_value(value));
-                if style == ChartStyle::Bars {
-                    line.move_to(point(at.x, y_value(0.0)));
-                    line.line_to(at);
-                } else if active {
-                    line.line_to(at);
-                } else {
-                    line.move_to(at);
-                    line.line_to(at + point(px(0.6), px(0.0)));
+            let y_value =
+                move |value: f64| 6.0 + height * (1.0 - (value / scale - low) / range) as f32;
+            let points: Vec<_> = data
+                .iter()
+                .map(|(time, value)| {
+                    value.map(|value| {
+                        let x = if extent.start == extent.end {
+                            width * 0.5
+                        } else {
+                            width * time.saturating_sub(extent.start) as f32 / duration as f32
+                        };
+                        (6.0 + x, y_value(value))
+                    })
+                })
+                .collect();
+            Grid::new()
+                .y((0..=4).map(|tick| px(6.0 + height * tick as f32 / 4.0)))
+                .stroke(theme.border)
+                .paint(&bounds, window);
+            if style == ChartStyle::Bars {
+                Bar::new()
+                    .data(points.into_iter().flatten())
+                    .cross(|point: &(f32, f32)| Some(point.0 - 2.0))
+                    .band_width(4.0)
+                    .base(move |_| y_value(0.0))
+                    .value(|point| Some(point.1))
+                    .fill(move |_, _, _| color)
+                    .paint(&bounds, window, cx);
+            } else {
+                // Missing samples split the series; do not draw across gaps.
+                for segment in points.split(Option::is_none) {
+                    let mut line: Vec<_> = segment.iter().flatten().copied().collect();
+                    if let [point] = line.as_slice() {
+                        line.push((point.0 + 0.6, point.1));
+                    }
+                    Line::new()
+                        .data(line)
+                        .x(|point: &(f32, f32)| Some(point.0))
+                        .y(|point| Some(point.1))
+                        .curve(Curve::Linear)
+                        .stroke(color)
+                        .stroke_width(px(1.8))
+                        .paint(&bounds, window);
                 }
-                active = true;
-            }
-            for tick in 0..=4 {
-                let y = bounds.origin.y + px(6.0 + height * tick as f32 / 4.0);
-                let mut grid = PathBuilder::stroke(px(1.0));
-                grid.move_to(point(bounds.origin.x, y));
-                grid.line_to(point(bounds.origin.x + bounds.size.width, y));
-                if let Ok(path) = grid.build() {
-                    window.paint_path(path, theme.border);
-                }
-            }
-            if let Ok(path) = line.build() {
-                window.paint_path(path, color);
             }
         },
     )
@@ -626,6 +645,37 @@ fn plot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct PlotFixture;
+
+    impl gpui_kit::Render for PlotFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let palette = Palette::new(true, 0x4c8fff, crate::preferences::ThemePreset::Graphite);
+            let data = vec![(100, Some(-2.0)), (200, None), (400, Some(4.0))];
+            let extent = TimeExtent { start: 0, end: 500 };
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .children([ChartStyle::Line, ChartStyle::Bars].map(|style| {
+                    plot(
+                        data.clone(),
+                        palette,
+                        palette.accent,
+                        style,
+                        extent,
+                        (-3.0, 5.0),
+                    )
+                }))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn kit_plots_render_lines_bars_and_missing_values(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (_, cx) = cx.add_window_view(|_, _| PlotFixture);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
 
     #[test]
     fn suggests_nested_numbers_and_escapes_json_pointers() {

@@ -1,16 +1,24 @@
 use std::time::Instant;
 
-use gpui::{
-    AnyElement, Bounds, Context, DismissEvent, Div, Focusable, FontWeight, Hsla, MouseButton,
-    PathBuilder, Render, SharedString, Stateful, WeakEntity, Window, WindowControlArea, canvas,
-    div, fill, point, prelude::*, px, size,
-};
-use gpui_component::{
-    Icon, IconName, PixelsExt, Sizable, TitleBar,
-    button::{Button, ButtonCustomVariant, ButtonVariants},
+use gpui_kit::component::{
+    Icon, IconName, Sizable, TitleBar, WindowExt,
+    button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     input::Input,
     menu::{DropdownMenu, PopupMenu, PopupMenuItem},
+    plot::{
+        Curve, Grid,
+        shape::{Area, Line},
+    },
+    resizable::{h_resizable, resizable_panel},
+    status_bar::StatusBar,
+    tag::Tag,
+    toolbar::Toolbar,
     tooltip::Tooltip,
+};
+use gpui_kit::{
+    AnyElement, Context, DismissEvent, Div, Focusable, FontWeight, Hsla, MouseButton, Render,
+    SharedString, Stateful, WeakEntity, Window, WindowControlArea, canvas, div, prelude::*, px,
 };
 use mqtt_monitor::ConnectionState;
 
@@ -24,17 +32,14 @@ use crate::{FindTopics, GoBack, OpenSettings};
 const MONITOR_TOOLBAR_HEIGHT: f32 = 56.0;
 const TITLE_BAR_HEIGHT: f32 = 28.0;
 const STATUS_HEIGHT: f32 = 29.0;
-const SPLIT_HIT_WIDTH: f32 = 14.0;
 
-pub(crate) fn window_toolbar(theme: Palette) -> Div {
-    div()
+pub(crate) fn window_toolbar(id: &'static str, theme: Palette) -> Toolbar {
+    Toolbar::new(id)
         .h(px(62.5))
         .w_full()
         .flex_shrink_0()
         .px(px(11.0))
         .gap(px(5.0))
-        .flex()
-        .items_center()
         .bg(theme.background)
         .border_b_1()
         .border_color(theme.border)
@@ -91,13 +96,8 @@ impl Render for Workspace {
                 }
             }))
             .on_mouse_move(
-                cx.listener(|view, event: &gpui::MouseMoveEvent, window, cx| {
-                    if view.dragging_split {
-                        let width = window.viewport_size().width.as_f32().max(1.0);
-                        view.preferences.split_fraction =
-                            split_ratio(event.position.x.as_f32() / width, width);
-                        cx.notify();
-                    } else if let Some(resize) = view.panel_resize {
+                cx.listener(|view, event: &gpui_kit::MouseMoveEvent, _, cx| {
+                    if let Some(resize) = view.panel_resize {
                         view.panels.resize(resize, event.position.y.as_f32());
                         cx.notify();
                     }
@@ -105,12 +105,8 @@ impl Render for Workspace {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|view, _, _, cx| {
+                cx.listener(|view, _, _, _| {
                     view.panel_resize = None;
-                    if view.dragging_split {
-                        view.dragging_split = false;
-                        view.save(cx);
-                    }
                 }),
             )
             .when(has_title_bar(window), |root| {
@@ -196,68 +192,51 @@ impl Workspace {
             .flex_col()
             .child(self.toolbar(theme, window, cx))
             .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .w(px(left))
-                            .h_full()
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .child(self.topic_header(theme, cx))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_hidden()
-                                    .child(self.topic_tree(theme, left, cx)),
-                            ),
-                    )
-                    .child(self.inspector(theme, content_height, window, cx))
-                    .child(
-                        div()
-                            .id("workspace-split")
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left(px(left - SPLIT_HIT_WIDTH / 2.0))
-                            .w(px(SPLIT_HIT_WIDTH))
-                            .flex()
-                            .justify_center()
-                            .items_center()
-                            .cursor(gpui::CursorStyle::ResizeLeftRight)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|view, _, _, cx| {
-                                    view.dragging_split = true;
-                                    cx.notify();
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px(SPLIT_HIT_WIDTH / 2.0 - 0.5))
-                                    .h_full()
-                                    .w(px(1.0))
-                                    .bg(theme.border),
-                            )
-                            .child(div().w(px(4.0)).h(px(40.0)).rounded_full().bg(
-                                if self.dragging_split {
-                                    theme.accent
-                                } else {
-                                    theme.border
-                                },
-                            )),
-                    ),
+                div().flex_1().min_h_0().overflow_hidden().child(
+                    h_resizable("workspace-split")
+                        .child(
+                            resizable_panel()
+                                .size(px(left))
+                                .size_range(px(width * 0.25)..px(width * 0.75))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "mqtt-topic-pane".into())
+                                        .size_full()
+                                        .flex()
+                                        .flex_col()
+                                        .child(self.topic_header(theme, cx))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_h_0()
+                                                .overflow_hidden()
+                                                .child(self.topic_tree(theme, left, cx)),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            resizable_panel()
+                                .size(px((width - left).max(0.0)))
+                                .size_range(px(350.0)..gpui_kit::Pixels::MAX)
+                                .child(self.inspector(theme, content_height, window, cx)),
+                        )
+                        .on_resize(cx.listener(
+                            |view,
+                             state: &gpui_kit::Entity<
+                                gpui_kit::component::resizable::ResizableState,
+                            >,
+                             window,
+                             cx| {
+                                if let Some(left) = state.read(cx).sizes().first() {
+                                    let width = window.viewport_size().width.as_f32().max(1.0);
+                                    view.preferences.split_fraction =
+                                        split_ratio(left.as_f32() / width, width);
+                                    view.save(cx);
+                                }
+                            },
+                        )),
+                ),
             )
-            .when(self.confirm_clear, |pane| {
-                pane.child(self.clear_confirmation(theme, cx))
-            })
             .into_any_element()
     }
 
@@ -303,6 +282,23 @@ impl Workspace {
                         }),
                 )
             })
+            .when_some(
+                self.monitor
+                    .matching_topics
+                    .filter(|_| self.preferences.show_counts),
+                |header, count| {
+                    header.child(
+                        div()
+                            .id("topic-matching")
+                            .whitespace_nowrap()
+                            .child(theme.badge(format!("{count} shown"), theme.accent))
+                            .tooltip(|window, cx| {
+                                Tooltip::new("Unique topics matching the current search")
+                                    .build(window, cx)
+                            }),
+                    )
+                },
+            )
             .child(div().flex_1())
             .child(
                 Button::new("expand-topics")
@@ -324,14 +320,35 @@ impl Workspace {
             )
             .child(
                 Button::new("clear-topics")
+                    .debug_selector(|| "mqtt-clear-topics".into())
                     .small()
                     .ghost()
                     .icon(MonitorIcon::Clear)
                     .text_color(theme.secondary)
                     .tooltip("Clear topics")
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.confirm_clear = true;
-                        cx.notify();
+                    .on_click(cx.listener(|_, _, window, cx| {
+                        let workspace = cx.entity().downgrade();
+                        window.open_alert_dialog(cx, move |dialog, _, _| {
+                            let workspace = workspace.clone();
+                            dialog
+                                .confirm()
+                                .title("Clear the topic tree and local history?")
+                                .description("Incoming messages will populate the tree again.")
+                                .ok_text("Clear Topics")
+                                .ok_variant(ButtonVariant::Danger)
+                                .on_ok(move |_, _, cx| {
+                                    let _ = workspace.update(cx, |view, cx| {
+                                        view.monitor.clear();
+                                        view.reset_message_history();
+                                        view.inspector_copy.begin();
+                                        view.reset_topic_scroll();
+                                        view.tree_cursor = None;
+                                        view.dashboard.reset();
+                                        cx.notify();
+                                    });
+                                    true
+                                })
+                        });
                     })),
             )
     }
@@ -371,12 +388,12 @@ impl Workspace {
         let broker_view = cx.entity().downgrade();
         let active_broker = self.preferences.active;
         let connected_color = connection_color(theme, self.monitor.connection());
-        window_toolbar(theme)
+        window_toolbar("monitor-toolbar", theme)
             .h(px(MONITOR_TOOLBAR_HEIGHT))
             .px_4()
             .gap_1()
             .bg(theme.title_bar)
-            .child(
+            .content(
                 theme
                     .surface()
                     .h(px(34.0))
@@ -458,12 +475,12 @@ impl Workspace {
                             }),
                     ),
             )
-            .child(
+            .content(
                 window_drag_area("monitor-window-drag")
                     .min_w(px(10.0))
                     .flex_1(),
             )
-            .child(
+            .content(
                 theme
                     .surface()
                     .flex_shrink_0()
@@ -662,65 +679,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn clear_confirmation(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .absolute()
-            .inset_0()
-            .bg(gpui::black().opacity(0.5))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                theme
-                    .surface()
-                    .p_4()
-                    .w(px(340.0))
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .child("Clear the topic tree and local history?"),
-                    )
-                    .child(
-                        div()
-                            .text_color(theme.secondary)
-                            .child("Incoming messages will populate the tree again."),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap_2()
-                            .child(
-                                Button::new("clear-cancel")
-                                    .ghost()
-                                    .label("Cancel")
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.confirm_clear = false;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("clear-confirm")
-                                    .danger()
-                                    .label("Clear Topics")
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.monitor.clear();
-                                        view.inspector_copy.begin();
-                                        view.reset_topic_scroll();
-                                        view.tree_cursor = None;
-                                        view.dashboard.reset();
-                                        view.confirm_clear = false;
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            .into_any_element()
-    }
-
     fn status(&self, theme: Palette) -> AnyElement {
         let state = self.monitor.connection();
         let other_connected = self
@@ -731,11 +689,9 @@ impl Workspace {
         let snapshot = self.monitor.snapshot.as_ref();
         let received = snapshot.map_or(0, |view| view.received);
         let untracked = snapshot.map_or(0, |view| view.untracked_messages);
-        div()
+        StatusBar::new()
             .h(px(STATUS_HEIGHT))
             .flex_shrink_0()
-            .flex()
-            .items_center()
             .gap_2()
             .px_4()
             .bg(theme.pane)
@@ -821,50 +777,42 @@ fn rate_sparkline(samples: impl Iterator<Item = (Instant, u64)>, theme: Palette)
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, _| {
-                    let bottom = bounds.origin.y + bounds.size.height - px(2.0);
-                    window.paint_quad(fill(
-                        Bounds::new(
-                            point(bounds.origin.x, bottom),
-                            size(bounds.size.width, px(1.0)),
-                        ),
-                        theme.border,
-                    ));
+                    let bottom = bounds.size.height.as_f32() - 2.0;
+                    Grid::new()
+                        .y([px(bottom)])
+                        .stroke(theme.border)
+                        .paint(&bounds, window);
                     if peak == 0 {
                         return;
                     }
-
-                    let height = bounds.size.height - px(4.0);
-                    let mut line = PathBuilder::stroke(px(1.25));
-                    let mut area = PathBuilder::fill();
-                    let mut last_point = None;
-                    for &(position, rate) in &samples {
-                        let at = point(
-                            bounds.origin.x + bounds.size.width * position,
-                            bottom - height * (rate as f32 / peak as f32),
-                        );
-                        if last_point.is_none() {
-                            line.move_to(at);
-                            area.move_to(point(at.x, bottom));
-                        } else {
-                            line.line_to(at);
-                        }
-                        area.line_to(at);
-                        last_point = Some(at);
-                    }
-                    if let Some(last) = last_point {
-                        area.line_to(point(last.x, bottom));
-                        area.close();
-                        if let Ok(path) = area.build() {
-                            window.paint_path(path, Hsla::from(theme.accent).opacity(0.13));
-                        }
-                        if let Ok(path) = line.build() {
-                            window.paint_path(path, theme.accent);
-                        }
-                        window.paint_quad(fill(
-                            Bounds::new(last - point(px(1.0), px(1.0)), size(px(2.0), px(2.0))),
-                            theme.accent,
-                        ));
-                    }
+                    let height = bounds.size.height.as_f32() - 4.0;
+                    let width = bounds.size.width.as_f32();
+                    let points: Vec<_> = samples
+                        .iter()
+                        .map(|(position, rate)| {
+                            (
+                                width * position,
+                                bottom - height * (*rate as f32 / peak as f32),
+                            )
+                        })
+                        .collect();
+                    Area::new()
+                        .data(points.clone())
+                        .x(|point: &(f32, f32)| Some(point.0))
+                        .y0(bottom)
+                        .y1(|point| Some(point.1))
+                        .curve(Curve::Linear)
+                        .fill(Hsla::from(theme.accent).opacity(0.13))
+                        .stroke(gpui_kit::transparent_black())
+                        .paint(&bounds, window);
+                    Line::new()
+                        .data(points)
+                        .x(|point: &(f32, f32)| Some(point.0))
+                        .y(|point| Some(point.1))
+                        .curve(Curve::Linear)
+                        .stroke(theme.accent)
+                        .stroke_width(px(1.25))
+                        .paint(&bounds, window);
                 },
             )
             .size_full(),
@@ -880,7 +828,7 @@ fn has_title_bar(window: &Window) -> bool {
     cfg!(target_os = "macos") && !window.is_fullscreen()
 }
 
-fn connection_color(theme: Palette, state: ConnectionState) -> gpui::Rgba {
+fn connection_color(theme: Palette, state: ConnectionState) -> gpui_kit::Rgba {
     match state {
         ConnectionState::Connected => theme.success,
         ConnectionState::Connecting | ConnectionState::Subscribing | ConnectionState::Retrying => {
@@ -955,31 +903,32 @@ fn search_scope_menu(
     menu
 }
 
-fn status_pill(text: impl Into<SharedString>, color: gpui::Rgba, dot: bool) -> gpui::Div {
-    div()
-        .px_2()
-        .h(px(19.0))
-        .rounded_full()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_1()
-        .bg(Hsla::from(color).opacity(0.12))
-        .text_color(color)
-        .text_size(px(10.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .when(dot, |pill| {
-            pill.child(div().size(px(5.0)).rounded_full().bg(color))
-        })
-        .child(text.into())
+fn status_pill(text: impl Into<SharedString>, color: gpui_kit::Rgba, dot: bool) -> Tag {
+    Tag::custom(
+        Hsla::from(color).opacity(0.12),
+        color.into(),
+        gpui_kit::transparent_black(),
+    )
+    .small()
+    .px_2()
+    .h(px(19.0))
+    .rounded_full()
+    .flex_shrink_0()
+    .gap_1()
+    .text_size(px(10.0))
+    .font_weight(FontWeight::SEMIBOLD)
+    .when(dot, |pill| {
+        pill.child(div().size(px(5.0)).rounded_full().bg(color))
+    })
+    .child(text.into())
 }
 
 pub fn toolbar_action(
     theme: Palette,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<gpui_kit::ElementId>,
     icon: impl Into<Icon>,
     label: &'static str,
-    cx: &gpui::App,
+    cx: &gpui_kit::App,
 ) -> Button {
     Button::new(id)
         .size(px(32.0))
@@ -1002,40 +951,21 @@ pub fn empty(
     icon: IconName,
     title: &'static str,
     text: impl Into<SharedString>,
-) -> gpui::Div {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_2()
-        .py_4()
-        .px_4()
-        .text_center()
-        .child(
-            div()
-                .rounded(px(10.0))
-                .size(px(42.0))
-                .bg(theme.surface)
-                .border_1()
-                .border_color(theme.border)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(theme.icon(icon, theme.secondary).size(px(19.0))),
-        )
-        .child(
-            div()
-                .pt_1()
-                .text_size(px(14.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_color(theme.secondary)
-                .max_w(px(245.0))
-                .text_size(px(12.0))
-                .child(text.into()),
-        )
+) -> impl IntoElement {
+    Empty::new().flex_grow_0().gap_2().py_4().px_4().header(
+        EmptyHeader::new()
+            .media(
+                EmptyMedia::new()
+                    .with_variant(EmptyMediaVariant::Icon)
+                    .child(theme.icon(icon, theme.secondary).size(px(19.0))),
+            )
+            .title(EmptyTitle::new().child(title))
+            .description(
+                EmptyDescription::new().child(
+                    div()
+                        .debug_selector(move || format!("mqtt-empty-{title}"))
+                        .child(text.into()),
+                ),
+            ),
+    )
 }

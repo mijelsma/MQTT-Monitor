@@ -28,6 +28,8 @@ pub struct LiveTopicRow {
 pub struct TopicWindow {
     pub index: Arc<[TopicOutlineRow]>,
     pub snapshot: MonitorSnapshot,
+    /// Unique topics matching the active search, across all branches and viewports.
+    pub matching_topics: Option<u32>,
     pub start: usize,
     pub rows: Vec<LiveTopicRow>,
 }
@@ -80,6 +82,7 @@ struct PartialBranch {
 /// previous projection. Fully matched branches reuse the store's counters.
 struct TopicFilter {
     query: TopicQuery,
+    matching_topics: u32,
     matches: Vec<TopicMatch>,
     partial_branches: Vec<PartialBranch>,
     activity_revision: Option<u64>,
@@ -177,6 +180,7 @@ impl TopicBrowser {
         Some(TopicWindow {
             index: self.index.clone(),
             snapshot: store.view_snapshot(revision, connection, notice, Vec::new(), false),
+            matching_topics: self.filter.as_ref().map(|filter| filter.matching_topics),
             start,
             rows,
         })
@@ -187,6 +191,7 @@ impl TopicFilter {
     fn new(store: &TopicStore, query: TopicQuery) -> Self {
         let mut filter = Self {
             query,
+            matching_topics: 0,
             matches: vec![TopicMatch::default(); store.nodes.len()],
             partial_branches: Vec::new(),
             activity_revision: None,
@@ -244,6 +249,11 @@ impl TopicFilter {
 
     fn set_member(&mut self, store: &TopicStore, id: u32, matches: bool) {
         self.matches[id as usize].own_topic = matches;
+        if matches {
+            self.matching_topics += 1;
+        } else {
+            self.matching_topics -= 1;
+        }
         let mut ancestor = id;
         while ancestor != 0 {
             let entry = &mut self.matches[ancestor as usize];
@@ -453,6 +463,10 @@ mod tests {
         assert_eq!(updated.rows[0].messages, 2);
         assert_eq!(updated.rows[0].preview.as_deref(), Some("latest"));
         assert!(updated.rows[0].activity_ms > 0);
+
+        let filtered = browse(&mut browser, &store, request("device-1", 1_101), options);
+        assert_eq!(filtered.rows.len(), 32);
+        assert_eq!(filtered.matching_topics, Some(1_000));
     }
 
     #[test]
@@ -468,6 +482,8 @@ mod tests {
             ..Default::default()
         };
         let filtered = browse(&mut browser, &store, request("humidity", 0), options);
+        assert_eq!(filtered.snapshot.topics, 3);
+        assert_eq!(filtered.matching_topics, Some(1));
         assert_eq!(filtered.index.len(), 3);
         assert!(filtered.index[1].expanded);
         assert_eq!(filtered.rows[0].topics, 1);
@@ -476,6 +492,7 @@ mod tests {
         let mut folded = request("humidity", 0);
         folded.expanded.push(filtered.index[1].id);
         let filtered = browse(&mut browser, &store, folded, options);
+        assert_eq!(filtered.matching_topics, Some(1));
         assert_eq!(filtered.index.len(), 2);
         assert!(!filtered.index[1].expanded);
         assert_eq!(filtered.rows[0].messages, 2);
@@ -494,6 +511,7 @@ mod tests {
         assert!(!prefix.index[1].has_children);
         assert_eq!(prefix.rows[1].messages, 1);
         let normal = browse(&mut browser, &store, request("", 0), options);
+        assert_eq!(normal.matching_topics, None);
         assert_eq!(normal.rows[0].messages, 4);
         assert_eq!(normal.rows[0].topics, 3);
     }
@@ -532,8 +550,10 @@ mod tests {
         };
         let before = browse(&mut browser, &store, request("online", 0), options);
         assert!(before.index.is_empty());
+        assert_eq!(before.matching_topics, Some(0));
         ingest(&mut store, "lab/room", "online");
         let after = browse(&mut browser, &store, request("online", 0), options);
+        assert_eq!(after.matching_topics, Some(1));
         assert_eq!(after.rows[0].messages, 2);
         assert_eq!(after.rows[1].preview.as_deref(), Some("online"));
 
@@ -545,6 +565,7 @@ mod tests {
         ingest(&mut store, "lab/room", "offline again");
         let removed = browse(&mut browser, &store, request("online", 0), options);
         assert!(removed.index.is_empty());
+        assert_eq!(removed.matching_topics, Some(0));
     }
 
     #[test]

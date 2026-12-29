@@ -2,14 +2,16 @@ use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gpui::{
-    AnyElement, Context, FontWeight, HighlightStyle, Hsla, Rgba, ScrollStrategy, StyledText,
-    Window, div, prelude::*, px, radians, uniform_list,
-};
-use gpui_component::{
+use gpui_kit::component::{
     IconName, Sizable,
     button::{Button, ButtonVariants},
+    list::ListItem,
     scroll::Scrollbar,
+    tag::Tag,
+};
+use gpui_kit::{
+    AnyElement, Context, FontWeight, HighlightStyle, Hsla, Rgba, ScrollStrategy, StyledText,
+    Window, div, prelude::*, px, radians, uniform_list,
 };
 use mqtt_monitor::{ConnectionState, TopicOutlineRow};
 
@@ -20,6 +22,7 @@ use crate::workspace_view::empty;
 use crate::{CollapseTopic, ExpandTopic, NextTopic, PreviousTopic};
 
 const WINDOW_BLOCK: u32 = 32;
+const ROW_INSET_Y: f32 = 2.0;
 const ACTIVITY_PEAK: f32 = 0.28;
 const DISCLOSURE_DURATION: Duration = Duration::from_millis(150);
 
@@ -37,7 +40,7 @@ impl Workspace {
 
     fn topic_row_height(&self) -> f32 {
         if self.preferences.compact_rows {
-            35.4
+            24.0
         } else {
             37.5
         }
@@ -103,7 +106,7 @@ impl Workspace {
                     .unwrap_or_default()
             },
         )
-        .track_scroll(self.tree_scroll.clone());
+        .track_scroll(&self.tree_scroll);
         div()
             .id("topic-tree-focus")
             .track_focus(&self.tree_focus)
@@ -199,28 +202,22 @@ impl Workspace {
         let live = self.monitor.live_row(index);
         let id = entry.id;
         let selected = self.tree_cursor == Some(id);
+        let row_height = self.topic_row_height();
         let accent = Hsla::from(theme.accent);
         let indent = (entry.depth as f32 * 18.0).min((width - 195.0).max(0.0));
         let preview = live
             .filter(|_| self.preferences.show_previews)
             .and_then(|live| live.preview.as_deref());
-        let background = if selected && self.preferences.highlight_selection {
-            theme.selected.into()
-        } else {
-            gpui::transparent_black()
-        };
-
-        let row = div()
-            .id(("topic-row", id as usize))
-            .relative()
-            .size_full()
+        let row = ListItem::new(("topic-row", id as usize))
+            .debug_selector(|| format!("mqtt-topic-row-{id}"))
+            .accessibility_label(entry.label.clone())
+            .selected(selected && self.preferences.highlight_selection)
+            .w_full()
+            .h(px(row_height - 2.0 * ROW_INSET_Y))
+            .p_0()
             .rounded(px(6.0))
             .overflow_hidden()
             .cursor_pointer()
-            .bg(background)
-            .when(!selected, |row| {
-                row.hover(|style| style.bg(Hsla::from(theme.control).opacity(0.70)))
-            })
             .when(pulse > 0.0, |row| {
                 row.child(div().absolute().inset_0().bg(accent.opacity(pulse)))
             })
@@ -238,7 +235,7 @@ impl Workspace {
             })
             .child(
                 div()
-                    .size_full()
+                    .w_full()
                     .pl(px(8.0 + indent))
                     .pr(px(8.0))
                     .flex()
@@ -294,9 +291,9 @@ impl Workspace {
             );
         div()
             .w_full()
-            .h(px(self.topic_row_height()))
+            .h(px(row_height))
             .px_2()
-            .py(px(2.0))
+            .py(px(ROW_INSET_Y))
             .child(row)
             .into_any_element()
     }
@@ -449,18 +446,19 @@ fn pill(count: u64, singular: &str, plural: &str, color: Rgba) -> impl IntoEleme
         _ => format!("{:.1}m", count as f64 / 1_000_000.0),
     };
     let suffix = if count == 1 { singular } else { plural };
-    div()
-        .h(px(18.0))
-        .px(px(6.0))
-        .flex()
-        .items_center()
-        .flex_shrink_0()
-        .rounded(px(5.0))
-        .bg(color.opacity(0.085))
-        .text_size(px(10.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color.opacity(0.90))
-        .child(format!("{value} {suffix}"))
+    Tag::custom(
+        color.opacity(0.085),
+        color.opacity(0.90),
+        gpui_kit::transparent_black(),
+    )
+    .small()
+    .h(px(18.0))
+    .px(px(6.0))
+    .flex_shrink_0()
+    .rounded(px(5.0))
+    .text_size(px(10.5))
+    .font_weight(FontWeight::SEMIBOLD)
+    .child(format!("{value} {suffix}"))
 }
 
 fn activity_clock() -> u64 {

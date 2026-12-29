@@ -1,8 +1,10 @@
 use std::borrow::Cow;
 
-use gpui::{AssetSource, Result, SharedString};
-use gpui_component::Icon;
-use gpui_component_assets::Assets;
+use gpui_kit::assets::Assets;
+use gpui_kit::component::Icon;
+use gpui_kit::{AssetSource, Result, SharedString};
+
+gpui_kit::assets::icon_assets!(ExtraIcons, [Trash]);
 
 pub struct DesktopAssets;
 
@@ -13,7 +15,6 @@ pub enum MonitorIcon {
     Dashboard,
     History,
     Publish,
-    Shortcuts,
     Waiting,
     Clear,
 }
@@ -21,7 +22,7 @@ pub enum MonitorIcon {
 use MonitorIcon::*;
 
 // These monitor glyphs supplement the GPUI Component icon set.
-const MONITOR_ICONS: [(MonitorIcon, &str, &str); 8] = [
+const MONITOR_ICONS: [(MonitorIcon, &str, &str); 7] = [
     (
         Connect,
         "monitor-icons/connect.svg",
@@ -46,11 +47,6 @@ const MONITOR_ICONS: [(MonitorIcon, &str, &str); 8] = [
         Publish,
         "monitor-icons/publish.svg",
         r#"M3.5 4.5l17 7.5-17 7.5L6 12 3.5 4.5ZM6 12h8"#,
-    ),
-    (
-        Shortcuts,
-        "monitor-icons/shortcuts.svg",
-        r#"m13.5 2-8 12H11l-.5 8 8-12H13z"#,
     ),
     (
         Waiting,
@@ -78,16 +74,37 @@ impl AssetSource for DesktopAssets {
             );
             return Ok(Some(Cow::Owned(svg.into_bytes())));
         }
+        if let Some(icon) = ExtraIcons.load(path)? {
+            return Ok(Some(icon));
+        }
         Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut files = Assets.list(path)?;
+        files.extend(ExtraIcons.list(path)?);
         files.extend(
-            MONITOR_ICONS.iter().filter_map(|(_, name, _)| {
-                name.starts_with(path).then(|| SharedString::from(*name))
-            }),
+            MONITOR_ICONS
+                .iter()
+                .filter(|(_, name, _)| name.starts_with(path))
+                .map(|(_, name, _)| SharedString::from(*name)),
         );
         Ok(files)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::assets::IconName;
+
+    #[test]
+    fn desktop_assets_include_the_trash_icon() {
+        let path = IconName::Trash.path();
+        let svg = DesktopAssets
+            .load(&path)
+            .unwrap()
+            .expect("trash icon is bundled");
+        assert!(svg.starts_with(b"<svg"));
     }
 }
