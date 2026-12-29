@@ -36,13 +36,19 @@ cd MQTT-Monitor
 cargo run --locked --manifest-path desktop/Cargo.toml
 ```
 
-For an optimized build:
+For quick type checks, run `cargo check --locked --manifest-path desktop/Cargo.toml`. For a macOS app bundle, choose a profile below. The default is now `dev`.
 
-```sh
-cargo build --locked --release --manifest-path desktop/Cargo.toml
-```
+| Command | Use | Bundle under `target/` |
+| --- | --- | --- |
+| `dev/build-desktop.sh` | Incremental development | `debug/macos/MQTT Monitor GPUI.app` |
+| `dev/build-desktop.sh performance` | Release optimizations with source line information for profiling | `performance/macos/MQTT Monitor GPUI.app` |
+| `dev/build-desktop.sh release` | Release with Cargo’s standard optimizations | `gpui/macos/MQTT Monitor GPUI.app` |
 
-On macOS 15 or later, `dev/build-desktop.sh` builds a local app bundle at `target/gpui/macos/MQTT Monitor GPUI.app`. The desktop application has been developed and measured on macOS; other platforms have not received the same release validation.
+For the executable alone, use `cargo build --locked --manifest-path desktop/Cargo.toml --profile performance` or replace `--profile performance` with `--release`. The app bundle requires macOS 15 or later. Other desktop platforms have received less testing.
+
+Run Cargo from this repository so it reads `.cargo/config.toml`. The core, desktop app and Xcode use the same `target/` directory. Cargo stores separate artifacts per profile and platform, so the first build of each will still compile dependencies. Development builds retain file and line information for the app and MQTT core. To debug a dependency, override the dependency in Cargo’s profile settings.
+
+The default limit is six parallel jobs. Override it for one invocation with `CARGO_BUILD_JOBS=4 dev/build-desktop.sh`. To inspect build times, add `--timings` to a Cargo build and open `target/cargo-timings/cargo-timing.html`.
 
 ### iPadOS preview (GPUI)
 

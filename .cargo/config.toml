@@ -1,0 +1,21 @@
+# Share Cargo artifacts between the MQTT core, desktop CLI and Xcode.
+# Override with CARGO_BUILD_JOBS or -j when building on a different machine.
+[build]
+target-dir = "target"
+jobs = 6
+
+# Keep source locations in our backtraces without emitting full dependency symbols.
+[profile.dev]
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+debug = false
+
+# The core is a path dependency when building through desktop/Cargo.toml.
+[profile.dev.package.mqtt-monitor]
+debug = "line-tables-only"
+
+[profile.performance]
+inherits = "release"
+debug = "line-tables-only"

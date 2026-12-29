@@ -17,7 +17,6 @@ esac
 
 # Let Cargo select the macOS SDK for build scripts and the iOS SDK for the app.
 unset SDKROOT
-export CARGO_TARGET_DIR="$PWD/desktop/target"
-export CARGO_PROFILE_DEV_DEBUG=0
+target_dir=${CARGO_TARGET_DIR:-"$PWD/target"}
 cargo build --locked --manifest-path desktop/Cargo.toml --target "$target" --profile "$profile"
-install -m 755 "$CARGO_TARGET_DIR/$target/$output/mqtt-monitor-desktop" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+install -m 755 "$target_dir/$target/$output/mqtt-monitor-desktop" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"

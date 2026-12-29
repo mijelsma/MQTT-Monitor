@@ -6,16 +6,28 @@ if ! command -v cargo >/dev/null; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
 
-export CARGO_TARGET_DIR="$PWD/target/gpui"
-cargo build --locked --release --manifest-path desktop/Cargo.toml
+profile=${1:-dev}
+case "$profile" in
+    dev) output=debug ;;
+    performance|release) output="$profile" ;;
+    *) echo "Usage: $0 [dev|performance|release]" >&2; exit 2 ;;
+esac
 
-binary="$CARGO_TARGET_DIR/release/mqtt-monitor-desktop"
+target_dir=${CARGO_TARGET_DIR:-"$PWD/target"}
+cargo build --locked --profile "$profile" --manifest-path desktop/Cargo.toml
+
+binary="$target_dir/$output/mqtt-monitor-desktop"
 if [[ "$(uname -s)" != Darwin ]]; then
     echo "Built $binary"
     exit 0
 fi
 
-app="$CARGO_TARGET_DIR/macos/MQTT Monitor GPUI.app"
+# Keep the existing release bundle location separate from development builds.
+bundle_dir="$target_dir/$output/macos"
+if [[ "$profile" == release ]]; then
+    bundle_dir="$target_dir/gpui/macos"
+fi
+app="$bundle_dir/MQTT Monitor GPUI.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$binary" "$app/Contents/MacOS/MQTT Monitor GPUI"
