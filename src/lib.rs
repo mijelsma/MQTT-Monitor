@@ -9,9 +9,10 @@ pub use session::{ConnectionState, MonitorSession};
 pub use tls::TlsOptions;
 pub use topic_query::{BrowserOptions, MatchMode, SearchScope};
 pub use topics::{
-    ChartSample, HistoryEntry, HistoryPreview, HistoryPreviewEntry, LiveTopicRow, MessageDetail,
-    MonitorSnapshot, OutlineRequest, TopicBrowser, TopicHistory, TopicMessageStats,
-    TopicOutlineRow, TopicRow, TopicWindow,
+    ChartSample, HistoryEntry, HistoryPreview, HistoryPreviewEntry, LiveTopicRow,
+    MAX_OPEN_TOPIC_HISTORY, MessageDetail, MonitorSnapshot, OutlineRequest, TerminalBatch,
+    TerminalEntry, TopicBrowser, TopicHistory, TopicMessageStats, TopicOutlineRow, TopicRow,
+    TopicWindow,
 };
 
 #[cfg(feature = "apple")]

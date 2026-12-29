@@ -1,4 +1,7 @@
 mod broker;
+mod history_limit;
+
+pub(crate) use history_limit::HistoryLimit;
 
 use anyhow::{Result, ensure};
 use broker::BrokerEditor;
@@ -114,7 +117,7 @@ impl SettingsSection {
                 "density compact comfortable layout payload previews badges counts activity pulse duration selection"
             }
             Self::Inspector => {
-                "panel startup layout restore detail history publish shortcuts payload bytes text json line numbers"
+                "panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json line numbers"
             }
             Self::Advanced => {
                 "memory storage history buffer advanced runtime diagnostics flutter migration import"
@@ -1236,6 +1239,28 @@ impl Workspace {
                         |prefs, checked| prefs.json_line_numbers = checked,
                         cx,
                     )),
+            )
+            .child(section_title(theme, "History & Terminal"))
+            .child(
+                theme.surface()
+                    .child(setting_row(
+                        theme,
+                        "Open topic history",
+                        if self.preferences.open_topic_history == 0 {
+                            "Use each subscription’s history settings."
+                        } else {
+                            "Extend history while a topic is selected, even when subscription history is off. The higher limit applies."
+                        },
+                        Switch::new("open-topic-history")
+                            .checked(self.preferences.open_topic_history != 0)
+                            .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                let limit = if *checked { view.open_history.value(cx) } else { 0 };
+                                view.set_open_history(limit, cx);
+                            })),
+                    ))
+                    .when(self.preferences.open_topic_history != 0, |card| {
+                        card.child(self.open_history.render("Messages for the selected topic", theme))
+                    }),
             )
             .child(section_title(theme, "Panels at startup"))
             .child(

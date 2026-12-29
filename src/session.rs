@@ -200,6 +200,21 @@ impl MonitorSession {
         )
     }
 
+    /// Temporarily retain more messages while this topic is selected.
+    pub fn set_open_topic(&self, topic: Option<u32>, limit: usize) {
+        let mut state = self.state.lock().expect("session state lock");
+        state.topics.set_open_topic(topic, limit);
+        state.revision += 1;
+    }
+
+    pub fn terminal_since(&self, id: u32, after: u64) -> crate::TerminalBatch {
+        self.state
+            .lock()
+            .expect("session state lock")
+            .topics
+            .terminal_since(id, after)
+    }
+
     pub fn history_preview(
         &self,
         id: u32,

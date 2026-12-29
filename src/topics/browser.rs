@@ -357,6 +357,7 @@ fn topic_preview(bytes: &[u8]) -> String {
         return decoded.into_owned();
     }
 
+    let decoded = super::without_sgr(decoded);
     let mut preview = String::new();
     let mut remaining = PREVIEW_SCALARS;
     let mut last_scalar_start = 0;
@@ -625,6 +626,7 @@ mod tests {
 
     #[test]
     fn tree_preview_is_single_line_and_bounded_for_large_payloads() {
+        assert_eq!(topic_preview(b"\x1b[32m[I]\x1b[0m ready"), "[I] ready");
         let mut value = String::from("first\nsecond\tthird\r\u{2028}");
         value.push_str(&"🌡".repeat(12_000));
         let preview = topic_preview(value.as_bytes());

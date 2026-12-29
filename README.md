@@ -14,6 +14,14 @@ Connect to your brokers, follow messages as they arrive, inspect payloads and hi
 - Choose light or dark mode, theme colors, panel layout, and connection behavior at startup.
 - Import broker profiles, charts, global shortcuts, and variables from the earlier Flutter app on macOS.
 
+## Topic terminal
+
+Select a topic in the tree and open **Terminal** next to **Message** and **History**. The terminal starts with available messages and follows new ones. It renders ANSI colors from devices such as ESPHome. Scroll up to read older output, use **Latest** to resume following, or clear the screen without deleting topic history. Copy exports plain text.
+
+**Settings → Inspector → Open topic history** extends the selected topic’s history to 5,000 messages by default, even for a subscription with history disabled. Drag the slider or type a value from 1 to 10,000. Turn off **Open topic history** to keep the normal limits. In **Edit broker → Subscriptions**, edit a filter to set its own limit from 1 to 1,000 in the same way. Switching topics or brokers restores the previous limit. Earlier discarded messages cannot be recovered. Archived payloads share an 8 MiB buffer. Terminal output is limited to 8 MiB and 16 KiB per message.
+
+**Send to** initially matches the listening topic. Change it to a command topic to keep receiving logs while sending commands. Press **Enter** or **Send** to publish the literal text with the default QoS and retain off. Up and Down recall recent commands during the terminal session. The input sends MQTT messages only. It never runs local shell commands.
+
 ## Performance
 
 An earlier Rust/GPUI measurement build processed the following message rates on an Apple M1 Pro with 16 GiB RAM:

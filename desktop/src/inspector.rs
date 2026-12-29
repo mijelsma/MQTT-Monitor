@@ -30,7 +30,7 @@ use crate::theme::{Palette, selection_button};
 use crate::workspace::{Page, Workspace};
 use crate::workspace_view::empty;
 
-const PAYLOAD_FONT: &str = if cfg!(target_os = "ios") {
+pub(crate) const PAYLOAD_FONT: &str = if cfg!(target_os = "ios") {
     "Fira Mono"
 } else {
     "Menlo"
@@ -66,6 +66,9 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(terminal) = &self.terminal {
+            return self.terminal_view(terminal, theme, cx);
+        }
         let (weights, moving) = self.panels.sample(Instant::now());
         if moving {
             window.request_animation_frame();
@@ -229,6 +232,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .flex_wrap()
                     .gap_2()
                     .border_b_1()
                     .border_color(theme.border)
@@ -236,7 +240,7 @@ impl Workspace {
                         TabBar::new("message-tabs")
                             .segmented()
                             .small()
-                            .w(px(160.0))
+                            .w(px(240.0))
                             .flex_shrink_0()
                             .selected_index(usize::from(history_open))
                             .child(Tab::new().label("Message").flex_1())
@@ -246,7 +250,15 @@ impl Workspace {
                                     .label("History")
                                     .flex_1(),
                             )
-                            .on_click(cx.listener(|view, index: &usize, _, cx| {
+                            .child(Tab::new()
+                                .debug_selector(|| "mqtt-terminal-tab".into())
+                                .label("Terminal")
+                                .flex_1())
+                            .on_click(cx.listener(|view, index: &usize, window, cx| {
+                                if *index == 2 {
+                                    view.open_terminal(window, cx);
+                                    return;
+                                }
                                 view.message_history_open = *index == 1;
                                 if view.message_history_open {
                                     view.refresh_monitor();
@@ -257,16 +269,27 @@ impl Workspace {
                     .when(history_open, |bar| {
                         bar.when_some(self.monitor.history.as_ref(), |bar, history| {
                             let limit = history.visible_limit;
+                            let stored = history.entries.len();
+                            let total = history.entries.first().map_or_else(
+                                || {
+                                    self.monitor.detail.as_ref().map_or(0, |inspection| {
+                                        inspection.message.topic_sequence
+                                    })
+                                },
+                                |entry| entry.message.topic_sequence,
+                            );
+                            let label = if total > stored as u64 {
+                                format!("{stored} kept · {total} received")
+                            } else {
+                                format!("{stored} stored")
+                            };
                             bar.child(
                                 div()
                                     .id("history-retention")
-                                    .child(theme.badge(
-                                        format!("{} stored", history.entries.len()),
-                                        theme.secondary,
-                                    ))
+                                    .child(theme.badge(label, theme.secondary))
                                     .tooltip(move |window, cx| {
                                         Tooltip::new(format!(
-                                            "Up to {limit} messages on this topic"
+                                            "Recent history for this topic. Limit: {limit} messages."
                                         ))
                                         .build(window, cx)
                                     }),

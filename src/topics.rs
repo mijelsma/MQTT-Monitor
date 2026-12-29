@@ -27,7 +27,8 @@ const HISTORY_BYTES: usize = 8 * 1024 * 1024;
 // Keep sparse topics' history when a busy broker produces thousands of
 // unrelated messages. The payload budget remains a separate hard bound.
 const HISTORY_ENTRIES: usize = 100_000;
-const VISIBLE_HISTORY_ENTRIES: usize = 100;
+pub const MAX_OPEN_TOPIC_HISTORY: usize = 10_000;
+const VISIBLE_HISTORY_ENTRIES: usize = Subscription::MAX_HISTORY;
 const CHART_SAMPLE_LIMIT: usize = 80;
 const CHART_PAYLOAD_LIMIT: usize = 64 * 1024;
 
@@ -113,6 +114,18 @@ pub struct HistoryPreviewEntry {
     pub payload_available: bool,
 }
 
+/// Chronological updates for one open topic. Payloads share the existing history buffer.
+pub struct TerminalEntry {
+    pub sequence: u64,
+    pub payload: Option<Bytes>,
+    pub preview: Option<String>,
+}
+
+pub struct TerminalBatch {
+    pub limit: usize,
+    pub entries: Vec<TerminalEntry>,
+}
+
 pub struct TopicMessageStats {
     pub count: u64,
     pub average_interval_ms: Option<u64>,
@@ -168,6 +181,7 @@ pub(crate) struct TopicStore {
     payload_bytes: usize,
     payload_budget: usize,
     subscriptions: Vec<Subscription>,
+    open_topic: Option<(NodeId, usize)>,
     history: BTreeMap<u64, (NodeId, Message)>,
     topic_history: HashMap<NodeId, VecDeque<u64>>,
     history_payloads: BTreeSet<u64>,
@@ -190,6 +204,7 @@ impl Default for TopicStore {
             payload_bytes: 0,
             payload_budget: PAYLOAD_BUDGET,
             subscriptions: Vec::new(),
+            open_topic: None,
             history: BTreeMap::new(),
             topic_history: HashMap::new(),
             history_payloads: BTreeSet::new(),
@@ -209,6 +224,63 @@ impl TopicStore {
             subscriptions,
             ..Self::default()
         }
+    }
+
+    fn open_limit(&self, id: NodeId) -> usize {
+        self.open_topic
+            .filter(|(open, _)| *open == id)
+            .map_or(0, |(_, limit)| limit)
+    }
+
+    fn visible_limit(&self, id: NodeId) -> usize {
+        self.nodes.get(id as usize).map_or(0, |node| {
+            node.history_limit
+                .min(VISIBLE_HISTORY_ENTRIES)
+                .max(self.open_limit(id))
+        })
+    }
+
+    fn archive_limit(&self, id: NodeId) -> usize {
+        self.nodes[id as usize]
+            .history_limit
+            .max(self.open_limit(id))
+            .saturating_sub(1)
+    }
+
+    pub(crate) fn set_open_topic(&mut self, topic: Option<u32>, limit: usize) {
+        let previous = self.open_topic.take();
+        self.open_topic = topic
+            .filter(|&id| limit > 0 && (id as usize) < self.nodes.len())
+            .map(|id| (id, limit.min(MAX_OPEN_TOPIC_HISTORY)));
+        if let Some((id, _)) = previous {
+            let keep = self.archive_limit(id);
+            while let Some(entries) = self.topic_history.get(&id)
+                && entries.len() > keep
+            {
+                self.remove_history(entries[0]);
+            }
+        }
+    }
+
+    pub(crate) fn terminal_since(&self, id: NodeId, after: u64) -> TerminalBatch {
+        // Even when archiving is disabled the current payload is still readable.
+        let limit = self.visible_limit(id).max(1);
+        let mut entries: Vec<_> = self
+            .recent_messages(id)
+            .take(limit)
+            .take_while(|message| message.sequence > after)
+            .map(|message| TerminalEntry {
+                sequence: message.sequence,
+                payload: message.payload.clone(),
+                preview: if message.payload.is_none() {
+                    message.preview.clone()
+                } else {
+                    None
+                },
+            })
+            .collect();
+        entries.reverse();
+        TerminalBatch { limit, entries }
     }
 
     fn history_limit(&self, topic: &str) -> usize {
@@ -239,7 +311,7 @@ impl TopicStore {
                 self.payload_order.remove(id);
                 self.payload_bytes -= bytes.len();
             }
-            let limit = self.nodes[id as usize].history_limit.saturating_sub(1);
+            let limit = self.archive_limit(id);
             if limit != 0 {
                 self.archive(id, old, limit);
             }
@@ -599,21 +671,14 @@ impl TopicStore {
     pub(crate) fn history(&self, id: u32, revision: u64) -> TopicHistory {
         let entries = self
             .recent_messages(id)
-            .take(
-                self.nodes
-                    .get(id as usize)
-                    .map_or(0, |node| node.history_limit.min(VISIBLE_HISTORY_ENTRIES)),
-            )
+            .take(self.visible_limit(id))
             .map(HistoryEntry::from)
             .collect();
         TopicHistory { revision, entries }
     }
 
     pub(crate) fn history_preview(&self, id: u32, revision: u64) -> HistoryPreview {
-        let visible_limit = self
-            .nodes
-            .get(id as usize)
-            .map_or(0, |node| node.history_limit.min(VISIBLE_HISTORY_ENTRIES));
+        let visible_limit = self.visible_limit(id);
         let entries = self
             .recent_messages(id)
             .take(visible_limit)
@@ -746,10 +811,31 @@ impl SelectedMessage {
     }
 }
 
+// Keep the raw payload intact for Message and Terminal, but hide SGR codes in summaries.
+fn without_sgr(text: Cow<'_, str>) -> Cow<'_, str> {
+    if !text.contains('\x1b') {
+        return text;
+    }
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text.as_ref();
+    while let Some((before, after)) = rest.split_once("\x1b[") {
+        plain.push_str(before);
+        let suffix = after.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';' || c == ':');
+        if let Some(tail) = suffix.strip_prefix('m') {
+            rest = tail;
+        } else {
+            plain.push_str("\x1b[");
+            rest = after;
+        }
+    }
+    plain.push_str(rest);
+    Cow::Owned(plain)
+}
+
 fn row_preview(bytes: &[u8]) -> String {
     let sample = &bytes[..bytes.len().min(ROW_PREVIEW_BYTES)];
     let (text, _) = payload_preview(sample, sample.len() < bytes.len());
-    let mut text = text.replace(['\n', '\r', '\t'], " ");
+    let mut text = without_sgr(text).replace(['\n', '\r', '\t'], " ");
     if sample.len() < bytes.len() {
         text.push('…');
     }
@@ -780,6 +866,73 @@ fn payload_preview(bytes: &[u8], clipped: bool) -> (Cow<'_, str>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_topic_extends_only_its_own_history_and_trims_on_switch() {
+        let mut store = TopicStore::with_subscriptions(vec![Subscription {
+            filter: "#".into(),
+            qos: QoS::AtMostOnce,
+            history_limit: Some(2),
+        }]);
+        let send = |store: &mut TopicStore, topic: &str, n: usize| {
+            store.ingest(
+                topic,
+                Bytes::from(format!("\x1b[32m{n}\x1b[0m")),
+                QoS::AtMostOnce,
+                false,
+            );
+        };
+        for n in 0..3 {
+            send(&mut store, "log", n);
+        }
+        let log = store.topics["log"];
+        store.set_open_topic(Some(log), 5);
+        let first = store.terminal_since(log, 0);
+        assert_eq!(first.entries.len(), 2);
+        let cursor = first.entries.last().unwrap().sequence;
+        for n in 3..7 {
+            send(&mut store, "log", n);
+            send(&mut store, "other", n);
+        }
+        let extra = store.terminal_since(log, cursor);
+        assert_eq!(extra.entries.len(), 4);
+        assert_eq!(
+            extra.entries[0].payload.as_deref(),
+            Some(&b"\x1b[32m3\x1b[0m"[..])
+        );
+        assert_eq!(store.history_preview(log, 1).entries.len(), 5);
+        let other = store.topics["other"];
+        assert_eq!(store.history(other, 1).entries.len(), 2);
+        store.set_open_topic(Some(log), 3);
+        assert_eq!(store.terminal_since(log, 0).entries.len(), 3);
+        store.set_open_topic(Some(other), 5);
+        assert_eq!(store.terminal_since(log, 0).entries.len(), 2);
+        assert_eq!(store.topic_history[&log].len(), 1);
+        assert_eq!(store.history_bytes, 2 * b"\x1b[32m6\x1b[0m".len());
+        store.clear();
+        assert!(store.open_topic.is_none());
+    }
+
+    #[test]
+    fn disabled_history_resumes_after_closing_topic_and_keeps_raw_payload() {
+        let mut store = TopicStore::with_subscriptions(vec![Subscription {
+            filter: "#".into(),
+            qos: QoS::AtMostOnce,
+            history_limit: Some(0),
+        }]);
+        let raw = Bytes::from_static(b"\x1b[1;33m[W] WiFi\x1b[0m");
+        store.ingest("logs", raw.clone(), QoS::AtMostOnce, false);
+        let id = store.topics["logs"];
+        store.set_open_topic(Some(id), 5000);
+        store.ingest("logs", Bytes::from_static(b"next"), QoS::AtMostOnce, false);
+        let preview = store.history_preview(id, 1);
+        assert_eq!(preview.entries[1].preview.as_deref(), Some("[W] WiFi"));
+        assert_eq!(store.terminal_since(id, 0).entries[0].payload, Some(raw));
+        store.set_open_topic(None, 0);
+        assert!(store.history(id, 2).entries.is_empty());
+        assert_eq!(store.terminal_since(id, 0).entries.len(), 1);
+        assert_eq!(store.history_bytes, 0);
+    }
 
     #[test]
     fn matching_rows_preserve_ancestors_and_branch_counts() {
@@ -918,6 +1071,37 @@ mod tests {
         assert_eq!(history.entries[0].message.topic_sequence, 2);
         assert_eq!(history.entries[1].message.topic_sequence, 1);
         assert!(history.entries[0].message.sequence > 3_000);
+    }
+
+    #[test]
+    fn history_exposes_the_full_configured_limit_after_a_command_burst() {
+        let limit = Subscription::MAX_HISTORY;
+        let mut store = TopicStore::with_subscriptions(vec![Subscription {
+            filter: "demo/+/commands".into(),
+            qos: QoS::AtLeastOnce,
+            history_limit: Some(limit),
+        }]);
+        let topic = "demo/device/commands";
+        for index in 1..=limit + 1 {
+            let payload = if index == 2 {
+                Bytes::from_static(br#"{"command":"setSchedule"}"#)
+            } else {
+                Bytes::from_static(br#"{"command":"status"}"#)
+            };
+            store.ingest(topic, payload, QoS::AtLeastOnce, false);
+        }
+
+        let id = store.topics[topic];
+        let preview = store.history_preview(id, 1);
+        assert_eq!(preview.visible_limit, limit);
+        assert_eq!(preview.entries.len(), limit);
+        assert_eq!(store.history(id, 1).entries.len(), limit);
+        let command = preview.entries.last().unwrap();
+        assert_eq!(command.message.topic_sequence, 2);
+        assert_eq!(
+            command.preview.as_deref(),
+            Some(r#"{"command":"setSchedule"}"#)
+        );
     }
 
     #[test]

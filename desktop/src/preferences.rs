@@ -362,6 +362,7 @@ pub struct Preferences {
     pub animations: bool,
     pub animation_speed: u8,
     pub rate_samples: u8,
+    pub open_topic_history: usize,
     // Keep the former History and Shortcuts slots for compatibility with saved layouts.
     pub default_panels: [bool; 4],
     pub last_panels: Option<[bool; 4]>,
@@ -399,6 +400,7 @@ impl Default for Preferences {
             animations: true,
             animation_speed: 50,
             rate_samples: 10,
+            open_topic_history: Self::DEFAULT_OPEN_TOPIC_HISTORY,
             default_panels: [true, false, false, false],
             last_panels: None,
             json_line_numbers: true,
@@ -416,6 +418,8 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub const DEFAULT_OPEN_TOPIC_HISTORY: usize = 5_000;
+
     pub(crate) fn merge_inspector_panels(&mut self) {
         for panels in std::iter::once(&mut self.default_panels).chain(self.last_panels.iter_mut()) {
             panels[0] |= panels[1];
@@ -540,6 +544,9 @@ impl PreferenceStore {
         preferences.connected_brokers.dedup();
         preferences.split_fraction = preferences.split_fraction.clamp(0.25, 0.75);
         preferences.rate_samples = preferences.rate_samples.clamp(2, 50);
+        preferences.open_topic_history = preferences
+            .open_topic_history
+            .min(mqtt_monitor::MAX_OPEN_TOPIC_HISTORY);
         Ok(preferences)
     }
 
@@ -656,6 +663,7 @@ mod tests {
         let mut settings = storage.read().unwrap();
         settings.appearance = Appearance::Light;
         settings.animation_speed = 80;
+        settings.open_topic_history = 10_000;
         settings.theme_preset = ThemePreset::Forest;
         settings.topic_pulse = TopicPulse::Extended;
         settings.last_panels = Some([true, true, false, false]);
@@ -669,6 +677,7 @@ mod tests {
         let reopened = storage.read().unwrap();
         assert!(reopened.appearance == Appearance::Light);
         assert_eq!(reopened.animation_speed, 80);
+        assert_eq!(reopened.open_topic_history, 10_000);
         assert!(reopened.theme_preset == ThemePreset::Forest);
         assert_eq!(reopened.topic_pulse.millis(), 1000);
         assert_eq!(reopened.last_panels, Some([true, true, false, false]));

@@ -15,8 +15,8 @@ use gpui_kit::{
 };
 
 use super::{
-    Editor, SettingsSection, appearance_choice, choice_group, field, input_value, section_title,
-    setting_row,
+    Editor, HistoryLimit, SettingsSection, appearance_choice, choice_group, field, input_value,
+    section_title, setting_row,
 };
 use crate::credentials;
 use crate::preferences::{Broker, BrokerSubscription};
@@ -127,7 +127,7 @@ struct SubscriptionEditor {
     filter: Entity<InputState>,
     qos: u8,
     history: bool,
-    retention: Entity<InputState>,
+    retention: HistoryLimit,
 }
 
 impl BrokerEditor {
@@ -781,7 +781,14 @@ impl Workspace {
             ),
             qos: existing.map_or(1, |sub| sub.qos),
             history: existing.is_none_or(|sub| sub.history_limit != Some(0)),
-            retention: new_field(window, cx, "10", &retention.to_string()),
+            // The broker draft is committed by Save subscription.
+            retention: HistoryLimit::new(
+                retention,
+                mqtt_monitor::Subscription::MAX_HISTORY,
+                window,
+                cx,
+                |_, _, _| {},
+            ),
         });
         self.notice = None;
         cx.notify();
@@ -853,7 +860,7 @@ impl Workspace {
                         theme,
                         "Keep history",
                         if sub.history {
-                            "Keep recent messages for topics matching this filter."
+                            "Overlapping filters use the highest enabled limit."
                         } else {
                             "Other matching filters can still retain history."
                         },
@@ -868,12 +875,7 @@ impl Workspace {
                             })),
                     ))
                     .when(sub.history, |card| {
-                        card.child(setting_row(
-                            theme,
-                            "Messages per topic",
-                            "Overlapping filters use the highest enabled limit.",
-                            div().w(px(80.0)).child(Input::new(&sub.retention)),
-                        ))
+                        card.child(sub.retention.render("Messages per topic", theme))
                     }),
             )
             .into_any_element()
@@ -901,14 +903,7 @@ impl Workspace {
                 name: input_value(&sub.name, cx).trim().into(),
                 qos: sub.qos,
                 history_limit: if sub.history {
-                    let limit = input_value(&sub.retention, cx)
-                        .trim()
-                        .parse::<usize>()
-                        .context("Enter a history limit between 1 and 1000 messages.")?;
-                    ensure!(
-                        limit > 0,
-                        "Enter a history limit between 1 and 1000 messages."
-                    );
+                    let limit = sub.retention.value(cx);
                     if limit == mqtt_monitor::Subscription::MAX_HISTORY
                         && sub.index.is_some_and(|index| {
                             editor.subscriptions()[index].history_limit.is_none()
@@ -1086,6 +1081,7 @@ impl Workspace {
             self.dashboard.reset();
             self.tree_cursor = None;
             self.reset_message_history();
+            self.sync_open_topic();
             self.reset_topic_scroll();
         }
         self.refresh_monitor();
@@ -1123,4 +1119,64 @@ fn new_field(
 fn optional_input(state: &Entity<InputState>, cx: &App) -> Option<String> {
     let value = input_value(state, cx).trim().to_owned();
     (!value.is_empty()).then_some(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preferences::{Preferences, StartupConnection};
+    use crate::workspace::Page;
+    use gpui_kit::{TestAppContext, base::Root, size};
+
+    #[gpui_kit::test]
+    fn broker_history_changes_only_the_subscription_draft(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let prefs = Preferences {
+                startup_connection: StartupConnection::Disconnected,
+                animations: false,
+                ..Default::default()
+            };
+            let view = cx.new(|cx| {
+                let mut view = Workspace::from_preferences(window, cx, None, prefs, None);
+                view.page = Page::Settings;
+                view.section = SettingsSection::Brokers;
+                view.edit_broker(Some(0), None, window, cx);
+                view.update_broker_editor(cx, |e| e.tab = BrokerTab::Subscriptions);
+                view.edit_subscription(Some(0), window, cx);
+                view
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        cx.simulate_resize(size(px(1024.), px(1000.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let track = cx.debug_bounds("mqtt-history-slider").unwrap();
+        cx.simulate_click(track.center(), Default::default());
+        workspace.read_with(cx, |view, cx| {
+            let Some(Editor::Broker(editor)) = &view.editor else {
+                panic!()
+            };
+            let value = editor.subscription.as_ref().unwrap().retention.value(cx);
+            assert!((490..=510).contains(&value), "{value}");
+            assert_eq!(editor.subscriptions()[0].history_limit, None);
+        });
+        let number = cx.debug_bounds("mqtt-history-number").unwrap();
+        cx.simulate_click(number.center(), Default::default());
+        cx.simulate_keystrokes("cmd-a");
+        cx.simulate_input("137");
+        workspace.update(cx, |view, cx| {
+            view.commit_broker_editor(cx).unwrap();
+            let Some(Editor::Broker(editor)) = &view.editor else {
+                panic!()
+            };
+            assert_eq!(editor.subscriptions()[0].history_limit, Some(137));
+            assert_eq!(
+                view.preferences.broker().subscriptions()[0].history_limit,
+                None
+            );
+        });
+    }
 }

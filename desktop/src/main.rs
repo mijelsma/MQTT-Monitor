@@ -18,6 +18,7 @@ mod monitor;
 mod panel_motion;
 mod preferences;
 mod settings;
+mod terminal;
 mod theme;
 mod topic_tree;
 mod workspace;

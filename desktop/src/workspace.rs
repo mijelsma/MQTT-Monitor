@@ -20,7 +20,7 @@ use crate::panel_motion::{Panel, PanelMotion, PanelResize, duration};
 use crate::preferences::{
     Appearance, ChartSource, PreferenceStore, Preferences, PublishDraft, qos,
 };
-use crate::settings::{Editor, SettingsSection};
+use crate::settings::{Editor, HistoryLimit, SettingsSection};
 use crate::theme::Palette;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -49,10 +49,12 @@ pub struct Workspace {
     pub payload_input: Entity<EditorState>,
     pub animation_speed: Entity<SliderState>,
     pub rate_samples: Entity<SliderState>,
+    pub(crate) open_history: HistoryLimit,
     pub publish_qos: u8,
     pub publish_retained: bool,
     pub payload_bytes: bool,
     pub payload_open: bool,
+    pub(crate) terminal: Option<crate::terminal::Terminal>,
     pub(crate) message_history_open: bool,
     pub(crate) history_scroll: UniformListScrollHandle,
     pub(crate) inspector_copy: InspectorCopy,
@@ -130,6 +132,21 @@ impl Workspace {
                 .step(1.0)
                 .default_value(f32::from(preferences.rate_samples))
         });
+        let open_history = HistoryLimit::new(
+            if preferences.open_topic_history == 0 {
+                Preferences::DEFAULT_OPEN_TOPIC_HISTORY
+            } else {
+                preferences.open_topic_history
+            },
+            mqtt_monitor::MAX_OPEN_TOPIC_HISTORY,
+            window,
+            cx,
+            |view, value, cx| {
+                if view.preferences.open_topic_history != 0 {
+                    view.set_open_history(value, cx);
+                }
+            },
+        );
         let entity = cx.weak_entity();
         let subscriptions = vec![
             window.observe_window_appearance(move |window, cx| {
@@ -208,8 +225,10 @@ impl Workspace {
             payload_input: payload,
             animation_speed: slider,
             rate_samples,
+            open_history,
             publish_retained: false,
             payload_open: true,
+            terminal: None,
             message_history_open: false,
             history_scroll: UniformListScrollHandle::new(),
             inspector_copy: InspectorCopy::default(),
@@ -293,7 +312,7 @@ impl Workspace {
                     _ = executor.timer(Duration::from_millis(100)) => {}
                     _ = refresh.notified() => {}
                 }
-                let Ok((monitor, dashboard)) = entity.update(cx, |view, cx| {
+                let Ok((monitor, dashboard, terminal)) = entity.update(cx, |view, cx| {
                     let states: Vec<_> = (0..view.preferences.brokers.len())
                         .map(|index| {
                             view.broker_monitor(index)
@@ -319,6 +338,7 @@ impl Workspace {
                             view.charts(),
                             Instant::now(),
                         ),
+                        view.terminal_request(),
                     )
                 }) else {
                     break;
@@ -331,6 +351,7 @@ impl Workspace {
                         (
                             monitor.map(|request| request.fetch()),
                             dashboard.map(|request| request.fetch()),
+                            terminal.map(|request| request.fetch()),
                         )
                     })
                     .await;
@@ -342,6 +363,11 @@ impl Workspace {
                         }
                         if let Some(result) = results.1 {
                             changed |= view.dashboard.apply(result, view.monitor.session.as_ref());
+                        }
+                        if let Some(update) = results.2
+                            && let Some(terminal) = &mut view.terminal
+                        {
+                            changed |= terminal.apply(update);
                         }
                         if changed {
                             cx.notify();
@@ -455,6 +481,9 @@ impl Workspace {
         }
         self.compact_inspector = false;
         self.inspector_copy.begin();
+        if let Some(session) = &self.monitor.session {
+            session.set_open_topic(None, 0);
+        }
         let old_index = self.preferences.active;
         let next = self.inactive_monitors[index]
             .take()
@@ -470,6 +499,7 @@ impl Workspace {
         self.reset_message_history();
         self.dashboard.reset();
         self.preferences.active = index;
+        self.sync_open_topic();
         self.reset_topic_scroll();
         self.refresh_monitor();
         self.save(cx);
@@ -565,7 +595,7 @@ impl Workspace {
         self.notice = None;
         if matches!(
             section,
-            SettingsSection::Interface | SettingsSection::Monitoring
+            SettingsSection::Interface | SettingsSection::Monitoring | SettingsSection::Inspector
         ) {
             // The first frame measures the track. Draw the thumb on the next frame.
             let id = cx.entity_id();
@@ -604,6 +634,13 @@ impl Workspace {
     }
 
     pub fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Monitor
+            && self.terminal.is_some()
+            && (!Self::single_pane(window) || self.compact_inspector)
+        {
+            self.close_terminal(window, cx);
+            return;
+        }
         if self.page == Page::Monitor && Self::single_pane(window) && self.compact_inspector {
             self.compact_inspector = false;
             self.tree_focus.focus(window, cx);
@@ -643,7 +680,24 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(crate) fn set_open_history(&mut self, value: usize, cx: &mut Context<Self>) {
+        if self.preferences.open_topic_history != value {
+            self.preferences.open_topic_history = value;
+            self.sync_open_topic();
+            self.save(cx);
+        }
+    }
+
+    pub(crate) fn sync_open_topic(&mut self) {
+        if let Some(session) = &self.monitor.session {
+            session.set_open_topic(self.monitor.selected, self.preferences.open_topic_history);
+            self.monitor.history = None;
+            self.refresh_monitor();
+        }
+    }
+
     pub(crate) fn reset_message_history(&mut self) {
+        self.terminal = None;
         self.message_history_open = false;
         self.history_scroll = UniformListScrollHandle::new();
     }
@@ -759,8 +813,9 @@ impl Workspace {
         self.tree_focus.focus(window, cx);
         if self.monitor.selected != Some(id) {
             self.reset_message_history();
+            self.monitor.select(Some(id));
+            self.sync_open_topic();
         }
-        self.monitor.select(Some(id));
         if toggle {
             self.monitor.toggle_branch(id);
         }
