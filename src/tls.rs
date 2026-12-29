@@ -27,24 +27,37 @@ impl TlsOptions {
             .with_safe_default_protocol_versions()
             .map_err(|error| error.to_string())?;
         let builder = if self.verify_server {
-            let mut roots = RootCertStore::empty();
             if let Some(path) = &self.root_ca {
+                let mut roots = RootCertStore::empty();
                 for cert in certificates(path, "Root CA")? {
                     roots
                         .add(cert)
                         .map_err(|error| format!("Invalid root CA: {error}"))?;
                 }
+                builder.with_root_certificates(roots)
             } else {
-                let certificates = rustls_native_certs::load_native_certs();
-                roots.add_parsable_certificates(certificates.certs);
-                if roots.is_empty() {
-                    return Err(
-                        "No system root certificates are available. Choose a root CA certificate."
-                            .into(),
-                    );
+                // rustls-native-certs searches Unix certificate files on iOS.
+                #[cfg(target_os = "ios")]
+                {
+                    use rustls_platform_verifier::BuilderVerifierExt;
+                    builder
+                        .with_platform_verifier()
+                        .map_err(|error| error.to_string())?
+                }
+                #[cfg(not(target_os = "ios"))]
+                {
+                    let mut roots = RootCertStore::empty();
+                    let certificates = rustls_native_certs::load_native_certs();
+                    roots.add_parsable_certificates(certificates.certs);
+                    if roots.is_empty() {
+                        return Err(
+                            "No system root certificates are available. Choose a root CA certificate."
+                                .into(),
+                        );
+                    }
+                    builder.with_root_certificates(roots)
                 }
             }
-            builder.with_root_certificates(roots)
         } else {
             if let Some(path) = &self.root_ca {
                 certificates(path, "Root CA")?;

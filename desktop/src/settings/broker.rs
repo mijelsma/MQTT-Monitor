@@ -549,6 +549,10 @@ impl Workspace {
                     ))
                 }))
             .when(editor.draft.tls, |pane| {
+                if cfg!(target_os = "ios") {
+                    return pane.child(div().text_color(theme.secondary)
+                        .child("iPad uses the system trust store. Custom CA and client certificate files are not supported yet."));
+                }
                 pane.child(section_title(theme, "Certificates"))
                     .child(theme.surface().children(Certificate::ALL.map(|kind| {
                         let configured = kind.configured(&editor.draft);

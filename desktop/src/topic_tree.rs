@@ -39,7 +39,9 @@ impl Workspace {
     }
 
     fn topic_row_height(&self) -> f32 {
-        if self.preferences.compact_rows {
+        if cfg!(target_os = "ios") {
+            44.0
+        } else if self.preferences.compact_rows {
             24.0
         } else {
             37.5

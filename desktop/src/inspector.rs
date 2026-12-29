@@ -30,6 +30,11 @@ use crate::theme::{Palette, selection_button};
 use crate::workspace::{Page, Workspace};
 use crate::workspace_view::empty;
 
+const PAYLOAD_FONT: &str = if cfg!(target_os = "ios") {
+    "Fira Mono"
+} else {
+    "Menlo"
+};
 const PANEL_DIVIDER_HEIGHT: f32 = 14.0;
 
 #[derive(PartialEq, Eq)]
@@ -852,7 +857,7 @@ impl Workspace {
                             .appearance(false)
                             .bordered(false)
                             .size_full()
-                            .font_family("Menlo")
+                            .font_family(PAYLOAD_FONT)
                             .text_size(px(12.0)),
                     ),
             )
@@ -1135,7 +1140,7 @@ fn code_preview(
         .flex()
         .w_full()
         .min_w_0()
-        .font_family("Menlo")
+        .font_family(PAYLOAD_FONT)
         .text_size(px(12.0))
         .line_height(px(18.0))
         .whitespace_nowrap()
@@ -1188,7 +1193,7 @@ fn plain_preview(text: &str, color: gpui_kit::Rgba) -> AnyElement {
     div()
         .p_2p5()
         .min_w_0()
-        .font_family("Menlo")
+        .font_family(PAYLOAD_FONT)
         .text_size(px(12.0))
         .line_height(px(18.0))
         .text_color(color)
@@ -1266,7 +1271,7 @@ fn topic_card(theme: Palette, topic: String) -> Div {
                     heading.child(
                         div()
                             .truncate()
-                            .font_family("Menlo")
+                            .font_family(PAYLOAD_FONT)
                             .text_size(px(10.5))
                             .line_height(px(14.0))
                             .text_color(theme.secondary)

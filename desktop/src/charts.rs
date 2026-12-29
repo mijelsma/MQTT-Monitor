@@ -243,35 +243,39 @@ impl Workspace {
                             .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx))),
                     )
                     .content(window_drag_area("dashboard-window-drag").flex_1())
-                    .content(
-                        theme
-                            .surface()
-                            .h(px(36.0))
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .size(px(19.0))
-                                    .rounded(px(5.0))
-                                    .bg(Hsla::from(theme.accent).opacity(0.17))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        theme.icon(IconName::ChartPie, theme.accent).size(px(12.0)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(112.0))
-                                    .truncate()
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(self.preferences.broker().name.clone()),
-                            ),
-                    )
+                    .when(!Self::single_pane(window), |bar| {
+                        bar.content(
+                            theme
+                                .surface()
+                                .h(px(36.0))
+                                .px_2()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .size(px(19.0))
+                                        .rounded(px(5.0))
+                                        .bg(Hsla::from(theme.accent).opacity(0.17))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            theme
+                                                .icon(IconName::ChartPie, theme.accent)
+                                                .size(px(12.0)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .max_w(px(112.0))
+                                        .truncate()
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(self.preferences.broker().name.clone()),
+                                ),
+                        )
+                    })
                     .content(
                         Button::new("dashboard-window")
                             .small()

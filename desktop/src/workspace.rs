@@ -32,6 +32,7 @@ pub enum Page {
 
 pub struct Workspace {
     pub page: Page,
+    pub(crate) compact_inspector: bool,
     settings_origin: Page,
     pub monitor: Monitor,
     pub(crate) inactive_monitors: Vec<Option<Monitor>>,
@@ -188,6 +189,7 @@ impl Workspace {
         inactive_monitors[preferences.active] = None;
         let mut view = Self {
             page: Page::Monitor,
+            compact_inspector: false,
             settings_origin: Page::Monitor,
             monitor: Monitor::new(preferences.default_scope, preferences.default_match),
             inactive_monitors,
@@ -451,6 +453,7 @@ impl Workspace {
         if index == self.preferences.active || index >= self.preferences.brokers.len() {
             return;
         }
+        self.compact_inspector = false;
         self.inspector_copy.begin();
         let old_index = self.preferences.active;
         let next = self.inactive_monitors[index]
@@ -483,6 +486,12 @@ impl Workspace {
 
     pub fn update_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dark = Palette::dark(self.preferences.appearance, window.appearance());
+        #[cfg(target_os = "ios")]
+        gpui_platform_ios::ios::set_status_bar_style(if dark {
+            gpui_platform_ios::StatusBarContentStyle::Light
+        } else {
+            gpui_platform_ios::StatusBarContentStyle::Dark
+        });
         let mode = if dark {
             ThemeMode::Dark
         } else {
@@ -497,6 +506,11 @@ impl Workspace {
             self.preferences.theme_preset,
         );
         Theme::update(cx, |theme| {
+            #[cfg(target_os = "ios")]
+            {
+                theme.font_family = "Noto Sans".into();
+                theme.mono_font_family = "Fira Mono".into();
+            }
             let colors = &mut theme.colors;
             colors.background = palette.background.into();
             colors.foreground = palette.primary.into();
@@ -590,6 +604,12 @@ impl Workspace {
     }
 
     pub fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Monitor && Self::single_pane(window) && self.compact_inspector {
+            self.compact_inspector = false;
+            self.tree_focus.focus(window, cx);
+            cx.notify();
+            return;
+        }
         let target = if self.page == Page::Settings {
             self.settings_origin
         } else {
@@ -732,6 +752,9 @@ impl Workspace {
             return;
         };
         let toggle = route && row.has_children;
+        if route && !toggle && Self::single_pane(window) {
+            self.compact_inspector = true;
+        }
         self.tree_cursor = Some(id);
         self.tree_focus.focus(window, cx);
         if self.monitor.selected != Some(id) {
@@ -803,11 +826,14 @@ impl Workspace {
 
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.page == Page::Settings {
-            self.settings_search
-                .update(cx, |input, cx| input.focus(window, cx));
+            if !Self::single_pane(window) {
+                self.settings_search
+                    .update(cx, |input, cx| input.focus(window, cx));
+            }
             return;
         }
         self.navigate(Page::Monitor, window, cx);
+        self.compact_inspector = false;
         self.search.update(cx, |input, cx| input.focus(window, cx));
     }
 
@@ -992,6 +1018,50 @@ mod kit_tests {
             window.draw(cx).clear(cx);
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn narrow_monitor_switches_panes_without_losing_selection(cx: &mut TestAppContext) {
+        use gpui_kit::{px, size};
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let mut preferences = Preferences::default();
+            preferences.startup_connection = crate::preferences::StartupConnection::Disconnected;
+            let view = cx.new(|cx| {
+                let mut view = Workspace::from_preferences(window, cx, None, preferences, None);
+                view.monitor.outline = Arc::from([mqtt_monitor::TopicOutlineRow {
+                    id: 2,
+                    depth: 0,
+                    label: Arc::from("temperature"),
+                    expanded: false,
+                    has_children: false,
+                }]);
+                view
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        cx.simulate_resize(size(px(375.0), px(800.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let topic = cx.debug_bounds("mqtt-topic-row-2").unwrap();
+        assert!(topic.size.width > px(300.0));
+        cx.simulate_click(topic.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("mqtt-topic-pane").is_none());
+        let back = cx.debug_bounds("mqtt-switch-pane").unwrap();
+        assert!(back.right() <= px(375.0));
+        cx.simulate_click(back.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("mqtt-topic-pane").is_some());
+        cx.simulate_resize(size(px(1024.0), px(768.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("mqtt-switch-pane").is_none());
+        assert_eq!(
+            workspace.read_with(cx, |view, _| view.monitor.selected),
+            Some(2)
+        );
     }
 
     #[gpui_kit::test]

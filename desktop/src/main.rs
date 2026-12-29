@@ -3,7 +3,14 @@ extern crate gpui_kit as gpui;
 
 mod charts;
 mod credentials;
+#[cfg(any(target_os = "macos", test))]
 mod flutter_migration;
+#[cfg(not(any(target_os = "macos", test)))]
+mod flutter_migration {
+    pub fn load_from_flutter() -> anyhow::Result<Option<crate::preferences::Preferences>> {
+        Ok(None)
+    }
+}
 mod icons;
 mod inspector;
 mod inspector_payload;
@@ -16,10 +23,10 @@ mod topic_tree;
 mod workspace;
 mod workspace_view;
 
-use gpui_kit::component::TitleBar;
+use gpui_kit::{App, AppContext, KeyBinding, TaskExt, WindowOptions, actions};
+#[cfg(not(target_os = "ios"))]
 use gpui_kit::{
-    App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TaskExt, TitlebarOptions, WindowBounds,
-    WindowOptions, actions, px, size,
+    Bounds, Menu, MenuItem, TitlebarOptions, WindowBounds, component::TitleBar, px, size,
 };
 
 use icons::DesktopAssets;
@@ -39,14 +46,13 @@ actions!(
     ]
 );
 
-fn key_bindings() -> [KeyBinding; 8] {
-    let (quit, settings, find) = if cfg!(target_os = "macos") {
+fn key_bindings() -> Vec<KeyBinding> {
+    let (quit, settings, find) = if cfg!(target_vendor = "apple") {
         ("cmd-q", "cmd-,", "cmd-f")
     } else {
         ("ctrl-q", "ctrl-,", "ctrl-f")
     };
-    [
-        KeyBinding::new(quit, Quit, None),
+    let mut keys = vec![
         KeyBinding::new(settings, OpenSettings, None),
         KeyBinding::new(find, FindTopics, None),
         KeyBinding::new("escape", GoBack, Some("MonitorWorkspace")),
@@ -54,57 +60,82 @@ fn key_bindings() -> [KeyBinding; 8] {
         KeyBinding::new("down", NextTopic, Some("TopicTree")),
         KeyBinding::new("right", ExpandTopic, Some("TopicTree")),
         KeyBinding::new("left", CollapseTopic, Some("TopicTree")),
-    ]
+    ];
+    if !cfg!(target_os = "ios") {
+        keys.push(KeyBinding::new(quit, Quit, None));
+    }
+    keys
+}
+
+#[cfg(not(target_os = "ios"))]
+fn window_options(cx: &mut App) -> WindowOptions {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.set_menus(vec![
+        Menu {
+            name: "MQTT Monitor".into(),
+            disabled: false,
+            items: vec![
+                MenuItem::action("Settings", OpenSettings),
+                MenuItem::separator(),
+                MenuItem::action("Quit MQTT Monitor", Quit),
+            ],
+        },
+        Menu {
+            name: "Edit".into(),
+            disabled: false,
+            items: vec![MenuItem::action("Find Topics", FindTopics)],
+        },
+    ]);
+    cx.on_window_closed(|cx, _| {
+        if cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
+
+    let bounds = Bounds::centered(None, size(px(920.0), px(660.0)), cx);
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(if cfg!(target_os = "macos") {
+            TitleBar::title_bar_options()
+        } else {
+            TitlebarOptions {
+                title: Some("MQTT Monitor".into()),
+                appears_transparent: false,
+                traffic_light_position: None,
+            }
+        }),
+        window_min_size: Some(size(px(620.0), px(430.0))),
+        ..Default::default()
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn window_options(_: &mut App) -> WindowOptions {
+    WindowOptions::default()
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(DesktopAssets);
-    app.run(|cx: &mut App| {
-        gpui_kit::init(cx);
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.bind_keys(key_bindings());
-        cx.set_menus(vec![
-            Menu {
-                name: "MQTT Monitor".into(),
-                disabled: false,
-                items: vec![
-                    MenuItem::action("Settings", OpenSettings),
-                    MenuItem::separator(),
-                    MenuItem::action("Quit MQTT Monitor", Quit),
-                ],
-            },
-            Menu {
-                name: "Edit".into(),
-                disabled: false,
-                items: vec![MenuItem::action("Find Topics", FindTopics)],
-            },
-        ]);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
+    #[cfg(target_os = "ios")]
+    let app = gpui_kit::Application::with_platform(gpui_platform_ios::current_platform(false));
+    #[cfg(not(target_os = "ios"))]
+    let app = gpui_kit::application();
 
-        let bounds = Bounds::centered(None, size(px(920.0), px(660.0)), cx);
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(if cfg!(target_os = "macos") {
-                    TitleBar::title_bar_options()
-                } else {
-                    TitlebarOptions {
-                        title: Some("MQTT Monitor".into()),
-                        appears_transparent: false,
-                        traffic_light_position: None,
-                    }
-                }),
-                window_min_size: Some(size(px(620.0), px(430.0))),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-        )
+    app.with_assets(DesktopAssets).run(|cx: &mut App| {
+        // The iOS font catalog may not expose any of GPUI's fallback families.
+        // Kit probes the font stack during init, before the first window opens.
+        #[cfg(target_os = "ios")]
+        cx.text_system()
+            .add_fonts(vec![
+                std::borrow::Cow::Borrowed(include_bytes!("../fonts/NotoSans-Regular.ttf")),
+                std::borrow::Cow::Borrowed(include_bytes!("../fonts/FiraMono-Medium.ttf")),
+            ])
+            .expect("register bundled iPad fonts");
+        gpui_kit::init(cx);
+        cx.bind_keys(key_bindings());
+        gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+            cx.new(|cx| Workspace::new(window, cx))
+        })
         .detach_and_log_err(cx);
         cx.activate(true);
     });
@@ -114,6 +145,9 @@ fn main() {
 mod tests {
     #[test]
     fn application_key_bindings_are_valid() {
-        assert_eq!(super::key_bindings().len(), 8);
+        assert_eq!(
+            super::key_bindings().len(),
+            if cfg!(target_os = "ios") { 7 } else { 8 }
+        );
     }
 }

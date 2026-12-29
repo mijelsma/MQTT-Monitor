@@ -26,3 +26,6 @@ uniffi = { version = "0.33", optional = true }
 name = "generate-swift-bindings"
 path = "dev/generate-swift-bindings.rs"
 required-features = ["bindgen"]
+
+[target.'cfg(target_os = "ios")'.dependencies]
+rustls-platform-verifier = "0.7"

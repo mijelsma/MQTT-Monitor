@@ -44,6 +44,23 @@ cargo build --locked --release --manifest-path desktop/Cargo.toml
 
 On macOS 15 or later, `dev/build-desktop.sh` builds a local app bundle at `target/gpui/macos/MQTT Monitor GPUI.app`. The desktop application has been developed and measured on macOS; other platforms have not received the same release validation.
 
+### iPadOS preview (GPUI)
+
+The iPad app runs the same Rust workspace as the desktop app. It uses UIKit and Metal through GPUI, with a separate bundle ID and settings. The SwiftUI prototype still builds independently with `dev/build-apple.sh`.
+
+On an Apple silicon Mac with Xcode and the iOS SDK installed, run the following from the repository root.
+
+```sh
+rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+open apple/MQTTMonitorGPUI.xcodeproj
+```
+
+Select an iPad simulator or a paired iPad running iPadOS 17 or later and choose **Product → Run**. For a physical device, select your development team under **Signing & Capabilities** first. Xcode runs `dev/build-ipad.sh` to build the Rust executable and handles packaging and signing.
+
+The default broker is `127.0.0.1:1884`. On a real iPad, edit the profile under **Settings → Brokers** to use the broker’s reachable host and port. Allow local network access for LAN brokers. Passwords use Keychain. TLS server verification uses the iPad trust store. Custom CA and client certificate file selection are unavailable in this preview.
+
+Below 680 points of available width, tap a leaf topic to open the inspector and use **Topics** to return. The iPad bundle includes [Noto Sans](desktop/fonts/NotoSans-LICENSE) and [Fira Mono](desktop/fonts/FiraMono-LICENSE) under the SIL Open Font License.
+
 ## Issues and support
 
 Found a bug or have a feature request? [Open an issue](https://github.com/mijelsma/MQTT-Monitor/issues) and include your operating system, the steps to reproduce it, and any relevant error messages.

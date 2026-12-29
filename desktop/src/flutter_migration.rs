@@ -46,7 +46,7 @@ pub fn load_from_flutter() -> Result<Option<Preferences>> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(test, not(target_os = "macos")))]
 pub fn load_from_flutter() -> Result<Option<Preferences>> {
     Ok(None)
 }

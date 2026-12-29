@@ -7,6 +7,7 @@ use gpui_kit::component::{
     button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
     input::{Input, InputState},
     label::Label,
+    menu::{DropdownMenu, PopupMenuItem},
     scroll::ScrollableElement,
     sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
     slider::Slider,
@@ -168,6 +169,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let single = Self::single_pane(window);
         let page_id = self.section as usize * 8 + self.broker_editor_section();
         let scroll = window
             .use_keyed_state(("settings-scroll", page_id), cx, |_, _| ScrollHandle::new())
@@ -287,43 +289,86 @@ impl Workspace {
                     .border_color(theme.border)
                     .child(back)
                     .child(div().w(px(1.0)).h(px(17.0)).bg(theme.border))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                    .when(!single, |bar| {
+                        bar.child(div().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                    })
+                    .when(single, |bar| {
+                        let view = cx.entity().downgrade();
+                        let selected = self.section;
+                        bar.child(
+                            Button::new("settings-sections")
+                                .outline()
+                                .icon(IconName::ChevronDown)
+                                .label(selected.title())
+                                .dropdown_menu(move |mut menu, _, _| {
+                                    for (label, sections) in SettingsSection::GROUPS {
+                                        menu = menu.label(label);
+                                        for &section in sections {
+                                            let view = view.clone();
+                                            menu = menu.item(
+                                                PopupMenuItem::new(section.title())
+                                                    .checked(selected == section)
+                                                    .on_click(move |_, window, cx| {
+                                                        let _ = view.update(cx, |view, cx| {
+                                                            view.settings_search.update(
+                                                                cx,
+                                                                |input, cx| {
+                                                                    input.set_value("", window, cx)
+                                                                },
+                                                            );
+                                                            view.select_settings_section(
+                                                                section, window, cx,
+                                                            );
+                                                        });
+                                                    }),
+                                            );
+                                        }
+                                    }
+                                    menu
+                                }),
+                        )
+                    })
                     .child(window_drag_area("settings-window-drag").flex_1()),
             )
             .child(
-                div().flex().flex_1().min_h_0().child(sidebar).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .child(
-                            div()
-                                .id(("settings-content", page_id))
-                                .relative()
-                                .flex_1()
-                                .min_h_0()
-                                .min_w_0()
-                                .overflow_y_scroll()
-                                .track_scroll(&scroll)
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .max_w(px(848.0))
-                                        .mx_auto()
-                                        .px(px(padding))
-                                        .pt(px(padding))
-                                        .pb_6()
-                                        .child(panel),
-                                )
-                                .vertical_scrollbar(&scroll),
-                        )
-                        .when(
-                            self.editor.is_some() && self.section.matches(&query),
-                            |content| content.child(self.editor_footer(theme, padding, cx)),
-                        ),
-                ),
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(!single, |row| row.child(sidebar))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(
+                                div()
+                                    .id(("settings-content", page_id))
+                                    .relative()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .min_w_0()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&scroll)
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .max_w(px(848.0))
+                                            .mx_auto()
+                                            .px(px(padding))
+                                            .pt(px(padding))
+                                            .pb_6()
+                                            .child(panel),
+                                    )
+                                    .vertical_scrollbar(&scroll),
+                            )
+                            .when(
+                                self.editor.is_some() && self.section.matches(&query),
+                                |content| content.child(self.editor_footer(theme, padding, cx)),
+                            ),
+                    ),
             )
             .into_any_element()
     }
@@ -1454,7 +1499,7 @@ impl Workspace {
                                             }
                                         })),
                                 )
-                                .when(path.is_file(), |actions| {
+                                .when(!cfg!(target_os = "ios") && path.is_file(), |actions| {
                                     actions.child(
                                         Button::new("reveal-settings")
                                             .small()
