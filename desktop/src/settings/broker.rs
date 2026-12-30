@@ -234,6 +234,8 @@ impl Workspace {
                 InputState::new(window, cx)
                     .placeholder(if broker.password_ref.is_some() {
                         tr("Saved password")
+                    } else if broker.password.is_some() {
+                        tr("Leave blank to keep the saved password.")
                     } else {
                         tr("Optional")
                     })
@@ -598,6 +600,7 @@ impl Workspace {
             )
             .child(
                 Input::new(&editor.password)
+                    .aria_label(tr("Password"))
                     .disabled(editor.remove_password)
                     .suffix(
                         Button::new("broker-password-visibility")
@@ -638,8 +641,10 @@ impl Workspace {
                                 .text_color(theme.secondary)
                                 .child(if editor.remove_password {
                                     tr("Saved password will be removed.")
-                                } else {
+                                } else if editor.draft.password_ref.is_some() {
                                     tr("Leave blank to keep the saved password.")
+                                } else {
+                                    ""
                                 }),
                         )
                         .child(
