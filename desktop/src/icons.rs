@@ -19,6 +19,10 @@ gpui_kit::assets::icon_assets!(
         Terminal,
         Pin,
         FileText,
+        Bug,
+        Scale,
+        Heart,
+        ExternalLink,
         TextWrap,
         Braces,
         ChevronsDownUp,
@@ -88,6 +92,11 @@ impl From<MonitorIcon> for Icon {
 
 impl AssetSource for DesktopAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == "monitor-app.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../../apple/GPUI.xcassets/AppIcon.appiconset/AppIcon.png"
+            ))));
+        }
         if let Some((_, _, drawing)) = MONITOR_ICONS.iter().find(|(_, name, _)| *name == path) {
             let svg = format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{drawing}" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,

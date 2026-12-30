@@ -230,9 +230,6 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "Forest" => "Bos",
         "Full payload no longer available" => "Volledige inhoud niet meer beschikbaar",
-        "GNU Affero General Public License, version 3" => {
-            "GNU Affero General Public License, versie 3"
-        }
         "Graphite" => "Grafiet",
         "Green" => "Groen",
         "Group" => "Groep",
@@ -285,8 +282,6 @@ pub fn tr(english: &'static str) -> &'static str {
         "Live activity" => "Live activiteit",
         "Loading history…" => "Historie laden…",
         "Loading message…" => "Bericht laden…",
-        "MQTT 5 and MQTT 3.1.1" => "MQTT 5 en MQTT 3.1.1",
-        "MQTT Monitor for desktop." => "MQTT Monitor voor desktop.",
         "MQTT connection" => "MQTT-verbinding",
         "Manage Brokers…" => "Brokers beheren…",
         "Manage charts for the selected broker." => {
@@ -591,9 +586,19 @@ pub fn tr(english: &'static str) -> &'static str {
             "Vul na de overstap vanuit Flutter het brokerwachtwoord eenmalig opnieuw in bij Instellingen."
         }
         "Software updates" => "Software-updates",
-        "Updates are available in signed releases. This development build stays local." => {
-            "Updates zijn beschikbaar in ondertekende releases. Deze ontwikkelversie blijft lokaal."
+        "Version, updates and support." => "Versie, updates en ondersteuning.",
+        "Copy version info" => "Versiegegevens kopiëren",
+        "Version info copied." => "Versiegegevens gekopieerd.",
+        "Development build" => "Ontwikkelversie",
+        "Automatic updates are off for this build." => {
+            "Automatische updates staan uit voor deze versie."
         }
+        "Releases" => "Releases",
+        "Project and support" => "Project en ondersteuning",
+        "Report an issue" => "Probleem melden",
+        "Source code" => "Broncode",
+        "License · AGPL-3.0" => "Licentie · AGPL-3.0",
+        "Support on Ko-fi" => "Steun het project op Ko-fi",
         "Check for a newer version." => "Zoek een nieuwere versie.",
         "Check now" => "Nu controleren",
         "Checking…" => "Controleren…",

@@ -1,4 +1,5 @@
 use crate::i18n::tr;
+mod about;
 mod broker;
 mod item_limit;
 
@@ -100,7 +101,7 @@ impl SettingsSection {
             Self::Topics => tr("Choose how topics look and respond to incoming messages."),
             Self::Inspector => tr("Choose defaults for payloads, the terminal and startup panels."),
             Self::Advanced => tr("Inspect the local runtime and storage."),
-            Self::About => tr("MQTT Monitor for desktop."),
+            Self::About => tr("Version, updates and support."),
         }
     }
 
@@ -127,7 +128,9 @@ impl SettingsSection {
             Self::Advanced => {
                 "opslag geheugen instellingenbestand importeren memory storage history buffer advanced runtime diagnostics flutter migration import"
             }
-            Self::About => "version license about update updates beta releases bijwerken versie",
+            Self::About => {
+                "version license about update updates beta releases bijwerken versie auteur author michel jelsma licentie github help support"
+            }
         };
         let index = format!("{} {keywords}", self.title().to_ascii_lowercase());
         query.split_whitespace().all(|word| index.contains(word))
@@ -228,13 +231,16 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .when(self.editor.is_none(), |panel| {
-                    panel.child(Self::settings_heading(
-                        self.section.title(),
-                        self.section.description(),
-                        theme,
-                    ))
-                })
+                .when(
+                    self.editor.is_none() && self.section != SettingsSection::About,
+                    |panel| {
+                        panel.child(Self::settings_heading(
+                            self.section.title(),
+                            self.section.description(),
+                            theme,
+                        ))
+                    },
+                )
                 .child(self.settings_panel(theme, window, cx))
         } else {
             let results = SettingsSection::groups()
@@ -1819,148 +1825,6 @@ impl Workspace {
             cx,
         );
         Ok(())
-    }
-
-    fn about_view(&self, theme: Palette, _cx: &mut Context<Self>) -> AnyElement {
-        #[cfg(any(target_os = "macos", windows))]
-        let version = crate::updates::VERSION;
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let version = env!("CARGO_PKG_VERSION");
-        let card = theme
-            .surface()
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .font_weight(gpui_kit::FontWeight::BOLD)
-                    .text_size(px(18.0))
-                    .child("MQTT Monitor"),
-            )
-            .child(crate::i18n::localized!(
-                "Version {} · GPUI desktop",
-                "Versie {} · GPUI desktop",
-                version
-            ))
-            .child(
-                div()
-                    .text_color(theme.secondary)
-                    .child(tr("MQTT 5 and MQTT 3.1.1")),
-            )
-            .child(
-                div()
-                    .text_color(theme.secondary)
-                    .child(tr("GNU Affero General Public License, version 3")),
-            );
-        #[cfg(any(target_os = "macos", windows))]
-        return div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(card)
-            .child(self.update_settings(theme, _cx))
-            .into_any_element();
-        #[cfg(not(any(target_os = "macos", windows)))]
-        card.into_any_element()
-    }
-
-    #[cfg(any(target_os = "macos", windows))]
-    fn update_settings(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        use crate::updates::{State, enabled};
-        let panel = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(section_title(theme, tr("Software updates")));
-        if !enabled() {
-            return panel.child(theme.surface().px_4().py_3().text_color(theme.secondary).child(tr("Updates are available in signed releases. This development build stays local."))).into_any_element();
-        }
-        let busy = matches!(self.update_state, State::Checking | State::Downloading);
-        let (status, detail, label) = match &self.update_state {
-            State::Idle => (
-                tr("GitHub Releases"),
-                tr("Check for a newer version.").to_owned(),
-                tr("Check now"),
-            ),
-            State::Checking => (tr("Checking…"), String::new(), tr("Check now")),
-            State::Current => (
-                tr("Up to date"),
-                tr("You are using the latest version.").to_owned(),
-                tr("Check now"),
-            ),
-            State::Available(v) => (
-                tr("Update available"),
-                format!("MQTT Monitor {v}"),
-                tr("Download"),
-            ),
-            State::Downloading => (
-                tr("Downloading and verifying…"),
-                String::new(),
-                tr("Download"),
-            ),
-            State::Ready(v, _) => (
-                tr("Ready to install"),
-                format!("MQTT Monitor {v}"),
-                tr("Install and restart"),
-            ),
-            State::Failed(reason) => (tr("Update failed"), reason.clone(), tr("Try again")),
-        };
-        let mut card = theme.surface().child(setting_row(
-            theme,
-            status,
-            detail,
-            Button::new("check-updates")
-                .small()
-                .primary()
-                .rounded(px(7.))
-                .label(label)
-                .disabled(busy)
-                .on_click(cx.listener(|view, _, _, cx| match view.update_state {
-                    State::Available(_) => view.download_update(cx),
-                    State::Ready(..) => view.install_update(cx),
-                    _ => view.check_updates(cx),
-                })),
-        ));
-        if let State::Available(version) | State::Ready(version, _) = &self.update_state {
-            let url = format!("https://github.com/mijelsma/MQTT-Monitor/releases/tag/v{version}");
-            card = card.child(
-                Button::new("release-notes")
-                    .ghost()
-                    .small()
-                    .label(tr("Release notes"))
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
-            );
-        }
-        panel
-            .child(card)
-            .child(
-                theme
-                    .surface()
-                    .child(Self::toggle(
-                        theme,
-                        "auto-update",
-                        tr("Check at startup"),
-                        tr("Ask before downloading or installing."),
-                        self.preferences.check_updates,
-                        |prefs, v| prefs.check_updates = v,
-                        cx,
-                    ))
-                    .child(setting_row(
-                        theme,
-                        tr("Include beta releases"),
-                        tr("Also look for preview versions."),
-                        Switch::new("beta-updates")
-                            .checked(self.preferences.beta_updates)
-                            .disabled(busy)
-                            .on_click(cx.listener(|view, v: &bool, _, cx| {
-                                view.preferences.beta_updates = *v;
-                                view.save(cx);
-                                view.check_updates(cx);
-                            })),
-                    )),
-            )
-            .into_any_element()
     }
 
     fn toggle(
