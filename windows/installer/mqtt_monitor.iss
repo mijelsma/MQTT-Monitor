@@ -51,6 +51,47 @@ Filename: "{app}\{#AppExecutable}"; Description: "{cm:LaunchProgram,{#AppName}}"
 Filename: "{app}\{#AppExecutable}"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
 
 [Code]
+var
+  LegacyDir: String;
+
+// desktop_updater 2.7.0 joins its PowerShell arguments without quoting /DIR.
+// Read the original text between its two switches, preserving spaces even
+// when a previous update registered a truncated directory under our AppId.
+function InitializeSetup: Boolean;
+var
+  Tail: String;
+  DirStart, LogStart: Integer;
+begin
+  Result := True;
+  if not WizardSilent or (ExpandConstant('{param:MQTTLEGACY|0}') <> '1') then
+    Exit;
+
+  Result := False;
+  Tail := ' ' + GetCmdTail;
+  DirStart := Pos(' /DIR=', Tail);
+  LogStart := Pos(' /LOG=', Tail);
+  if (DirStart = 0) or (LogStart <= DirStart + 6) then
+    Exit;
+  LegacyDir := RemoveQuotes(Trim(Copy(Tail, DirStart + 6, LogStart - DirStart - 6)));
+  Result := FileExists(AddBackslash(LegacyDir) + '{#AppExecutable}') and
+            FileExists(AddBackslash(LegacyDir) + 'flutter_windows.dll');
+  if not Result then
+    Log('Could not identify the original MQTT Monitor installation. Cancelling update.');
+end;
+
+procedure InitializeWizard;
+begin
+  if LegacyDir <> '' then
+    WizardForm.DirEdit.Text := LegacyDir;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if (LegacyDir <> '') and (CompareText(WizardDirValue, LegacyDir) <> 0) then
+    Result := 'The selected directory does not match the original MQTT Monitor installation.';
+end;
+
 function RelaunchAfterUpdate: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:MQTTRESTART|0}') = '1');

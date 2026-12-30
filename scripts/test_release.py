@@ -33,6 +33,7 @@ class ReleaseTest(unittest.TestCase):
                         self.assertTrue(data["install"]["macosDmg"]["verifyPrimarySignature"])
                     else:
                         self.assertTrue(data["install"]["inno"]["inheritInstallDirectory"])
+                        self.assertIn("/MQTTLEGACY=1", data["install"]["inno"]["silentArgs"])
                     self.assertEqual(data["artifact"]["sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
                 next(root.glob("*.exe")).write_bytes(b"damaged")
                 self.assertNotEqual(subprocess.run(assemble, capture_output=True).returncode, 0)

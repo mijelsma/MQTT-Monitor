@@ -46,9 +46,8 @@ fn read_legacy(reference: &str) -> Result<String> {
         Ok(value) => Ok(value),
         Err(keyring::Error::NoEntry) if reference.starts_with(FLUTTER_REFERENCE_PREFIX) => {
             let legacy = &reference[FLUTTER_REFERENCE_PREFIX.len()..];
-            let path =
-                crate::flutter_migration::windows_flutter_dir()?.join("flutter_secure_storage.dat");
-            let password = flutter_password(&path, legacy).map_err(|_| {
+            let appdata = crate::flutter_migration::windows_appdata()?;
+            let password = windows_flutter_password(&appdata, legacy).map_err(|_| {
                 anyhow::anyhow!(crate::i18n::tr(
                     "Re-enter the broker password once in Settings after migrating from Flutter."
                 ))
@@ -57,6 +56,21 @@ fn read_legacy(reference: &str) -> Result<String> {
         }
         Err(error) => Err(error.into()),
     }
+}
+
+// AppDataDirectory.configure() changed Flutter's support directory. Only
+// use the older path when there is no store in the configured directory.
+#[cfg(windows)]
+fn windows_flutter_password(appdata: &std::path::Path, reference: &str) -> Result<String> {
+    const FILE: &str = "flutter_secure_storage.dat";
+    let configured = appdata.join("MQTT-Monitor").join(FILE);
+    if configured.try_exists()? {
+        return flutter_password(&configured, reference);
+    }
+    flutter_password(
+        &crate::flutter_migration::windows_flutter_dir(appdata).join(FILE),
+        reference,
+    )
 }
 
 // Flutter 1.1.1 uses flutter_secure_storage_windows 4.1.0, a user-scoped
@@ -127,7 +141,13 @@ fn windows_migration_preserves_the_original_store() {
     };
     let mut output = CRYPT_INTEGER_BLOB::default();
     let folder = tempfile::tempdir().unwrap();
-    let file = folder.path().join("flutter_secure_storage.dat");
+    let appdata = folder.path();
+    let support = appdata.join("MQTT-Monitor");
+    let original = crate::flutter_migration::windows_flutter_dir(appdata);
+    std::fs::create_dir_all(&support).unwrap();
+    std::fs::create_dir_all(&original).unwrap();
+    let file = support.join("flutter_secure_storage.dat");
+    let fallback = original.join("flutter_secure_storage.dat");
     // SAFETY: synthetic input lives through the call and we free the returned allocation.
     let encrypted = unsafe {
         assert_ne!(
@@ -146,11 +166,19 @@ fn windows_migration_preserves_the_original_store() {
         LocalFree(output.pbData.cast());
         result
     };
-    std::fs::write(&file, &encrypted).unwrap();
+    let reference = "mqtt-monitor.broker.YQ==.password";
+    std::fs::write(&fallback, &encrypted).unwrap();
     assert_eq!(
-        flutter_password(&file, "mqtt-monitor.broker.YQ==.password").unwrap(),
+        windows_flutter_password(appdata, reference).unwrap(),
         "example"
     );
+    std::fs::write(&fallback, b"stale").unwrap();
+    std::fs::write(&file, &encrypted).unwrap();
+    assert_eq!(
+        windows_flutter_password(appdata, reference).unwrap(),
+        "example"
+    );
+    assert_eq!(std::fs::read(fallback).unwrap(), b"stale");
     assert!(flutter_password(&file, "unrelated").is_err());
     assert_eq!(std::fs::read(file).unwrap(), encrypted);
 }

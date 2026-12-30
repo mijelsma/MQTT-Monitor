@@ -48,17 +48,22 @@ pub fn load_from_flutter() -> Result<Option<Preferences>> {
 }
 
 #[cfg(windows)]
-pub(crate) fn windows_flutter_dir() -> Result<PathBuf> {
+pub(crate) fn windows_appdata() -> Result<PathBuf> {
     Ok(directories::BaseDirs::new()
         .context("Missing application data folder")?
         .data_dir()
-        .join("Michel Jelsma")
-        .join("MQTT Monitor"))
+        .to_path_buf())
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_flutter_dir(appdata: &Path) -> PathBuf {
+    // shared_preferences_windows uses its own provider, unlike secure storage.
+    appdata.join("Michel Jelsma").join("MQTT Monitor")
 }
 
 #[cfg(windows)]
 pub fn load_from_flutter() -> Result<Option<Preferences>> {
-    let path = windows_flutter_dir()?.join("shared_preferences.json");
+    let path = windows_flutter_dir(&windows_appdata()?).join("shared_preferences.json");
     if !path.try_exists()? {
         return Ok(None);
     }

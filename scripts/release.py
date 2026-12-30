@@ -28,7 +28,8 @@ def describe(source, assets, platform, tag, build):
     } if mac else {
         "strategy": "innoInstaller",
         "inno": {
-            "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+            # Flutter 1.x forwards these options. Rust invokes Inno directly.
+            "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/MQTTLEGACY=1"],
             "inheritInstallDirectory": True,
             "logFileName": "desktop_updater_inno_install.log",
             "relaunchAfterInstall": True,

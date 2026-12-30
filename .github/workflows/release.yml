@@ -77,8 +77,8 @@ jobs:
           & $env:INNO_COMPILER "windows\installer\mqtt_monitor.iss"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/release.py windows "windows\installer\MQTT-Monitor-Setup.exe"
-      - name: Upgrade a disposable v1.1.1 installation
-        shell: pwsh
+      - name: Upgrade v1.1.1 through its Windows PowerShell argument format
+        shell: powershell
         run: ./scripts/test-windows-upgrade.ps1
       - uses: actions/upload-artifact@v7
         with:
@@ -252,7 +252,13 @@ jobs:
             echo "Release $GITHUB_REF_NAME already exists; published releases are immutable." >&2
             exit 1
           fi
-          flags=(--draft --generate-notes --verify-tag)
+          flags=(--draft --verify-tag)
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -s "$notes" ]]; then
+            flags+=(--title "MQTT Monitor ${GITHUB_REF_NAME#v}" --notes-file "$notes")
+          else
+            flags+=(--generate-notes)
+          fi
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             flags+=(--prerelease)
           fi

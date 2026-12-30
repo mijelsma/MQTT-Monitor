@@ -4,9 +4,11 @@ The tag workflow creates a **draft** in mijelsma/MQTT-Monitor. Publish it in Git
 
 ## Branch checks
 
-Pushing to `feature/rust-port` builds an ad hoc signed universal Mac app, a Windows x64 installer and Linux x64 DEB and ZIP downloads with test version `2.0.0-beta.0`. These artifacts are for testing only. The Windows runner installs the checksum-pinned v1.1.1 package and upgrades it silently in a disposable directory. A separate job runs the release selector from v1.1.1 and the desktop_updater 2.7.0 parser against the generated assets using a simulated GitHub response.
+Pushing to `feature/rust-port` builds an ad hoc signed universal Mac app, a Windows x64 installer and Linux x64 DEB and ZIP downloads with test version `2.0.0-beta.0`. These artifacts are for testing only. The Windows runner installs the checksum-pinned v1.1.1 package and reproduces its unquoted PowerShell arguments. It checks the original executable after a clean upgrade and after a previous installer registered the wrong directory. A separate job runs the release selector from v1.1.1 and the desktop_updater 2.7.0 parser against the generated assets using a simulated GitHub response.
 
 Only a version tag enables Apple signing, notarization, descriptor signing and draft creation. The branch checks do not publish anything or verify an actual in-app restart.
+
+For a curated draft, commit the release body in `docs/releases/vX.Y.Z.md` before tagging. If that file is absent the workflow uses GitHub’s generated notes.
 
 ## One-time setup
 
