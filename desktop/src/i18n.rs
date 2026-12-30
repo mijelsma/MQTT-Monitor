@@ -571,6 +571,9 @@ pub fn tr(english: &'static str) -> &'static str {
         "≥1,000 msgs/s" => "≥1.000 ber./s",
 
         "msg" | "msgs" => "ber.",
+        "Click a level to copy it. Drag to select text." => {
+            "Klik op een niveau om het te kopiëren. Sleep om tekst te selecteren."
+        }
         _ => english,
     }
 }

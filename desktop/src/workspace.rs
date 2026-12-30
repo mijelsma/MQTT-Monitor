@@ -1211,6 +1211,14 @@ mod kit_tests {
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let bounds = cx.debug_bounds("mqtt-topic-path").unwrap();
+        let click = point(bounds.left() + px(12.), bounds.top() + px(9.));
+        cx.simulate_click(click, Default::default());
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("local")
+        );
         let start = point(bounds.left() + px(42.), bounds.center().y);
         let end = point(bounds.left() + px(112.), bounds.center().y);
         cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
@@ -1218,6 +1226,12 @@ mod kit_tests {
         cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("local")
+            );
             let selection = TextSelection::selected_text(window, cx);
             assert!(
                 !selection.is_empty() && path.contains(&selection) && selection != path,

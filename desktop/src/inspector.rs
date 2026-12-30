@@ -44,6 +44,7 @@ const PANEL_DIVIDER_HEIGHT: f32 = 14.0;
 #[derive(PartialEq, Eq)]
 enum CopyTarget {
     Topic(String),
+    Level(String, usize),
     Payload(u64),
     History(u64),
 }
@@ -356,7 +357,8 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(topic_card(
+                    .child(self.topic_card(
+                        cx,
                         theme,
                         path,
                         div().child(self.copy_topic_button(path, theme, cx)),
@@ -429,48 +431,51 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(topic_card(
-                theme,
-                &message.topic,
-                div()
-                    .flex()
-                    .gap_1()
-                    .items_center()
-                    .child(self.copy_topic_button(&message.topic, theme, cx))
-                    .child(
-                        quiet_action(
-                            "draft-topic",
-                            IconName::ArrowRight,
-                            tr("Use topic in Publish"),
-                            theme,
+            .child(
+                self.topic_card(
+                    cx,
+                    theme,
+                    &message.topic,
+                    div()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .child(self.copy_topic_button(&message.topic, theme, cx))
+                        .child(
+                            quiet_action(
+                                "draft-topic",
+                                IconName::ArrowRight,
+                                tr("Use topic in Publish"),
+                                theme,
+                            )
+                            .with_size(px(20.0))
+                            .on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    view.topic_input.update(cx, |input, cx| {
+                                        input.set_value(publish_topic.clone(), window, cx)
+                                    });
+                                    view.show_panel(Panel::Publish, true, cx);
+                                },
+                            )),
                         )
-                        .with_size(px(20.0))
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| {
-                                view.topic_input.update(cx, |input, cx| {
-                                    input.set_value(publish_topic.clone(), window, cx)
-                                });
-                                view.show_panel(Panel::Publish, true, cx);
-                            },
-                        )),
-                    )
-                    .child(
-                        quiet_action(
-                            "pin-topic",
-                            IconName::LayoutDashboard,
-                            tr("Add to Dashboard"),
-                            theme,
-                        )
-                        .with_size(px(20.0))
-                        .disabled(inspection.numeric_fields.is_empty())
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| {
-                                view.navigate(Page::Dashboard, window, cx);
-                                view.edit_chart(None, Some(pin_source.clone()), window, cx);
-                            },
-                        )),
-                    ),
-            ))
+                        .child(
+                            quiet_action(
+                                "pin-topic",
+                                IconName::LayoutDashboard,
+                                tr("Add to Dashboard"),
+                                theme,
+                            )
+                            .with_size(px(20.0))
+                            .disabled(inspection.numeric_fields.is_empty())
+                            .on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    view.navigate(Page::Dashboard, window, cx);
+                                    view.edit_chart(None, Some(pin_source.clone()), window, cx);
+                                },
+                            )),
+                        ),
+                ),
+            )
             .child(
                 theme
                     .surface()
@@ -1224,7 +1229,7 @@ impl Workspace {
         }
     }
 
-    fn copy_topic_button(&self, topic: &str, theme: Palette, cx: &mut Context<Self>) -> Button {
+    fn copy_topic_button(&self, topic: &str, theme: Palette, cx: &Context<Self>) -> Button {
         let target = CopyTarget::Topic(topic.to_owned());
         let topic = topic.to_owned();
         self.copy_button("copy-topic", &target, tr("Copy topic path"), theme)
@@ -1399,73 +1404,170 @@ fn hex_string(binary: &[u8]) -> String {
     text
 }
 
-fn topic_card(theme: Palette, topic: &str, actions: Div) -> Div {
-    let title = topic
-        .rsplit('/')
-        .next()
-        .filter(|part| !part.is_empty())
-        .unwrap_or(topic);
-    theme
-        .surface()
-        .w_full()
-        .min_w_0()
-        .flex_shrink_0()
-        .p_3()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .size(px(26.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(7.))
-                        .bg(theme.selected)
-                        .child(theme.icon(Glyph::Hash, theme.accent).size(px(15.))),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .cursor_text()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(16.))
-                        .child(SelectableText::new("topic-title", title.to_owned())),
-                )
-                .child(actions.flex_shrink_0()),
-        )
-        .when(title != topic, |card| {
-            card.child(
+fn topic_level(topic: &str, index: usize) -> Option<(usize, &str)> {
+    let tail = topic.get(index..)?;
+    if tail.is_empty() || tail.starts_with('/') {
+        return None;
+    }
+    let start = topic[..index].rfind('/').map_or(0, |i| i + 1);
+    let end = index + tail.find('/').unwrap_or(tail.len());
+    Some((start, &topic[start..end]))
+}
+
+impl Workspace {
+    fn topic_card(&self, cx: &Context<Self>, theme: Palette, topic: &str, actions: Div) -> Div {
+        let title = topic
+            .rsplit('/')
+            .next()
+            .filter(|part| !part.is_empty())
+            .unwrap_or(topic);
+        let copied = match &self.inspector_copy.confirmed {
+            Some(CopyTarget::Level(path, start)) if path == topic => Some(*start),
+            _ => None,
+        };
+        let leaf = title.to_owned();
+        let path = topic.to_owned();
+        let offset = topic.len() - title.len();
+        theme
+            .surface()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
                 div()
-                    .id("inspected-topic-path")
-                    .debug_selector(|| "mqtt-topic-path".into())
-                    .cursor_text()
-                    .font_family(PAYLOAD_FONT)
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(theme.secondary)
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .child(
-                        SelectableText::new("topic-path", topic.to_owned()).highlights(
-                            topic.match_indices('/').map(|(i, _)| {
-                                (
-                                    i..i + 1,
-                                    gpui_kit::HighlightStyle {
-                                        color: Some(theme.accent.into()),
-                                        ..Default::default()
-                                    },
-                                )
-                            }),
-                        ),
-                    ),
+                        div()
+                            .size(px(26.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(7.))
+                            .bg(theme.selected)
+                            .child(theme.icon(Glyph::Hash, theme.accent).size(px(15.))),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .cursor_text()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(16.))
+                            .id("copy-topic-leaf")
+                            .when(copied == Some(offset), |d| d.text_color(theme.success))
+                            .on_click(cx.listener(
+                                move |view, event: &gpui_kit::ClickEvent, window, cx| {
+                                    if leaf.contains('/') || !level_click(event, window, cx) {
+                                        return;
+                                    }
+                                    let request = view.inspector_copy.begin();
+                                    view.finish_copy(
+                                        request,
+                                        CopyTarget::Level(path.clone(), offset),
+                                        leaf.clone(),
+                                        cx,
+                                    );
+                                },
+                            ))
+                            .child(SelectableText::new("topic-title", title.to_owned())),
+                    )
+                    .child(actions.flex_shrink_0()),
             )
-        })
+            .when(title != topic, |card| {
+                // SelectableText owns its private layout. Measure the same run in the
+                // same bounds for UTF-8 hit testing without splitting the selection.
+                let path: SharedString = topic.to_owned().into();
+                let measure = gpui_kit::StyledText::new(path.clone());
+                let layout = measure.layout().clone();
+                let mut marks = topic
+                    .match_indices('/')
+                    .map(|(i, _)| {
+                        (
+                            i..i + 1,
+                            gpui_kit::HighlightStyle {
+                                color: Some(theme.accent.into()),
+                                ..Default::default()
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                if let Some(start) = copied
+                    && let Some((_, level)) = topic_level(topic, start)
+                {
+                    marks.push((
+                        start..start + level.len(),
+                        gpui_kit::HighlightStyle {
+                            color: Some(theme.success.into()),
+                            ..Default::default()
+                        },
+                    ));
+                    marks.sort_by_key(|m| m.0.start);
+                }
+                card.child(
+                    div()
+                        .id("inspected-topic-path")
+                        .debug_selector(|| "mqtt-topic-path".into())
+                        .relative()
+                        .cursor_text()
+                        .font_family(PAYLOAD_FONT)
+                        .text_size(px(12.))
+                        .line_height(px(18.))
+                        .text_color(theme.secondary)
+                        .child(div().absolute().inset_0().opacity(0.).child(measure))
+                        .child(SelectableText::new("topic-path", path.clone()).highlights(marks))
+                        .tooltip(|window, cx| {
+                            Tooltip::new(tr("Click a level to copy it. Drag to select text."))
+                                .build(window, cx)
+                        })
+                        .on_click(cx.listener(
+                            move |view, event: &gpui_kit::ClickEvent, window, cx| {
+                                if !level_click(event, window, cx) {
+                                    return;
+                                }
+                                if let Ok(index) = layout.index_for_position(event.position())
+                                    && let Some((start, level)) = topic_level(&path, index)
+                                {
+                                    let request = view.inspector_copy.begin();
+                                    view.finish_copy(
+                                        request,
+                                        CopyTarget::Level(path.to_string(), start),
+                                        level.to_owned(),
+                                        cx,
+                                    );
+                                }
+                            },
+                        )),
+                )
+            })
+    }
+}
+
+fn level_click(event: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App) -> bool {
+    if let gpui_kit::ClickEvent::Mouse(mouse) = event
+        && (mouse.down.position - mouse.up.position).magnitude() > 3.0
+    {
+        return false;
+    }
+    event.click_count() == 1
+        && !gpui_kit::base::TextSelection::has_selection(window, cx)
+        && gpui_kit::base::TextSelection::is_selectable_at(event.position(), window, cx)
+}
+
+#[test]
+fn topic_levels_use_byte_offsets_and_respect_empty_levels() {
+    let path = "/é//设备/00123/";
+    assert_eq!(topic_level(path, 1), Some((1, "é")));
+    assert_eq!(topic_level(path, 4), None);
+    assert_eq!(topic_level(path, 8), Some((5, "设备")));
+    assert_eq!(topic_level(path, 14), Some((12, "00123")));
+    assert_eq!(topic_level(path, path.len()), None);
 }
 
 fn separator(theme: Palette) -> Div {
