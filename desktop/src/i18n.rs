@@ -224,7 +224,6 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "Find Topics" => "Topics zoeken",
         "Find settings" => "Instellingen zoeken",
-        "Flutter migration" => "Migratie vanuit Flutter",
         "Follow your system or choose light or dark." => {
             "Volg het systeem of kies licht of donker."
         }
@@ -245,10 +244,26 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "How multiple search words are combined." => "Hoe de app meerdere zoekwoorden combineert.",
         "Identical payloads" => "Identieke inhoud",
-        "Import broker profiles, charts, shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place." => {
-            "Importeer brokerprofielen, grafieken, snelkoppelingen en variabelen uit Flutter. De huidige instellingen en verbindingen blijven behouden."
+        "Import & export" => "Importeren en exporteren",
+        "Import" => "Importeren",
+        "Import settings" => "Instellingen importeren",
+        "Import settings?" => "Instellingen importeren?",
+        "Export settings" => "Instellingen exporteren",
+        "Settings imported." => "Instellingen geïmporteerd.",
+        "Settings exported." => "Instellingen geëxporteerd.",
+        "Choose a different file for the export." => "Kies een ander bestand voor de export.",
+        "This is not a supported MQTT Monitor settings export." => {
+            "MQTT Monitor ondersteunt dit instellingenbestand niet."
         }
-        "Import from Flutter" => "Importeren uit Flutter",
+        "The export contains passwords or local TLS files." => {
+            "Het exportbestand bevat wachtwoorden of lokale TLS-bestanden."
+        }
+        "The JSON file includes brokers, preferences, charts, shortcuts and variables. Broker passwords and TLS files stay here. Check shortcuts and variables for sensitive data before sharing." => {
+            "Het JSON-bestand bevat brokers, voorkeuren, grafieken, snelkoppelingen en variabelen. Brokerwachtwoorden en TLS-bestanden blijven lokaal. Controleer snelkoppelingen en variabelen op gevoelige gegevens voordat je het bestand deelt."
+        }
+        "Importing replaces preferences and closes active connections. Existing brokers and their passwords are kept." => {
+            "Importeren vervangt je voorkeuren en sluit actieve verbindingen. Bestaande brokers en hun wachtwoorden blijven behouden."
+        }
         "Imported settings from a previous version." => {
             "Instellingen uit een vorige versie geïmporteerd."
         }
@@ -260,6 +275,9 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "Insert ${name} into a publish topic or payload to use its value." => {
             "Gebruik ${name} in een topic of bericht om de waarde in te voegen."
+        }
+        "Transfer settings and check local storage and memory usage." => {
+            "Zet instellingen over en bekijk de lokale opslag en het geheugengebruik."
         }
         "Inspect the local runtime and storage." => {
             "Bekijk het geheugengebruik en de lokale opslag."
@@ -315,9 +333,6 @@ pub fn tr(english: &'static str) -> &'static str {
         "Name" => "Naam",
         "New subscription" => "Nieuw abonnement",
         "Newer message" => "Nieuwer bericht",
-        "No Flutter settings were found on this computer." => {
-            "Geen Flutter-instellingen gevonden op deze computer."
-        }
         "No graphs yet" => "Nog geen grafieken",
         "No group" => "Geen groep",
         "No history yet" => "Nog geen historie",
@@ -548,7 +563,7 @@ pub fn tr(english: &'static str) -> &'static str {
             "Controleer de certificaatketen en hostnaam."
         }
         "View this broker's topics" => "Topics van deze broker bekijken",
-        "Viewing" => "Actief",
+        "Viewing" => "Geselecteerd",
         "Waiting for messages…" => "Wachten op berichten…",
         "Waiting for numeric messages" => "Wachten op getallen",
         "Waiting for the broker." => "Wachten op de broker.",

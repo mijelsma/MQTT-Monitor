@@ -490,6 +490,38 @@ impl Preferences {
         }
     }
 
+    fn normalize(&mut self) {
+        if self.brokers.is_empty() {
+            self.brokers.push(Broker::default());
+        }
+        for broker in &mut self.brokers {
+            broker.group = broker.group.take().and_then(|group| {
+                let group = group.trim();
+                (!group.is_empty()).then(|| group.to_owned())
+            });
+        }
+        self.active = self.active.min(self.brokers.len() - 1);
+        self.connected_brokers
+            .retain(|index| *index < self.brokers.len());
+        self.connected_brokers.sort_unstable();
+        self.connected_brokers.dedup();
+        self.split_fraction = self.split_fraction.clamp(0.25, 0.75);
+        self.rate_samples = self.rate_samples.clamp(2, 50);
+        self.rate_interval_ms = self.rate_interval_ms.clamp(500, 5000);
+        self.animation_speed = self.animation_speed.min(100);
+        self.default_publish_qos = self.default_publish_qos.min(2);
+        self.subscribe_qos = self.subscribe_qos.min(2);
+        self.subscription_retention = self
+            .subscription_retention
+            .clamp(1, mqtt_monitor::Subscription::MAX_HISTORY);
+        self.json_inline_array_max_items = self
+            .json_inline_array_max_items
+            .clamp(1, Preferences::MAX_INLINE_ARRAY_ITEMS);
+        self.open_topic_history = self
+            .open_topic_history
+            .min(mqtt_monitor::MAX_OPEN_TOPIC_HISTORY);
+    }
+
     pub fn broker(&self) -> &Broker {
         &self.brokers[self.active]
     }
@@ -568,6 +600,8 @@ impl Preferences {
     }
 }
 
+mod transfer;
+
 pub struct PreferenceStore(PathBuf);
 
 impl PreferenceStore {
@@ -630,34 +664,7 @@ impl PreferenceStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Preferences::default(),
             Err(error) => return Err(error.into()),
         };
-        if preferences.brokers.is_empty() {
-            preferences.brokers.push(Broker::default());
-        }
-        for broker in &mut preferences.brokers {
-            broker.group = broker.group.take().and_then(|group| {
-                let group = group.trim();
-                (!group.is_empty()).then(|| group.to_owned())
-            });
-        }
-        preferences.active = preferences.active.min(preferences.brokers.len() - 1);
-        preferences
-            .connected_brokers
-            .retain(|index| *index < preferences.brokers.len());
-        preferences.connected_brokers.sort_unstable();
-        preferences.connected_brokers.dedup();
-        preferences.split_fraction = preferences.split_fraction.clamp(0.25, 0.75);
-        preferences.rate_samples = preferences.rate_samples.clamp(2, 50);
-        preferences.rate_interval_ms = preferences.rate_interval_ms.clamp(500, 5000);
-        preferences.subscribe_qos = preferences.subscribe_qos.min(2);
-        preferences.subscription_retention = preferences
-            .subscription_retention
-            .clamp(1, mqtt_monitor::Subscription::MAX_HISTORY);
-        preferences.json_inline_array_max_items = preferences
-            .json_inline_array_max_items
-            .clamp(1, Preferences::MAX_INLINE_ARRAY_ITEMS);
-        preferences.open_topic_history = preferences
-            .open_topic_history
-            .min(mqtt_monitor::MAX_OPEN_TOPIC_HISTORY);
+        preferences.normalize();
         Ok(preferences)
     }
 
@@ -680,13 +687,17 @@ impl PreferenceStore {
     }
 
     pub fn write(&self, preferences: &Preferences) -> Result<()> {
-        let folder = self.0.parent().context(tr("Missing settings directory."))?;
+        Self::write_json(&self.0, preferences)
+    }
+
+    fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
+        let folder = path.parent().context(tr("Missing settings directory."))?;
         fs::create_dir_all(folder)?;
         let mut temporary = NamedTempFile::new_in(folder)?;
-        serde_json::to_writer_pretty(temporary.as_file_mut(), preferences)?;
+        serde_json::to_writer_pretty(temporary.as_file_mut(), value)?;
         temporary.write_all(b"\n")?;
         temporary.as_file().sync_all()?;
-        temporary.persist(&self.0)?;
+        temporary.persist(path)?;
         Ok(())
     }
 }

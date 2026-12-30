@@ -100,6 +100,9 @@ impl SettingsSection {
             Self::Interface => tr("Set the language, theme, accent and motion across the app."),
             Self::Topics => tr("Choose how topics look and respond to incoming messages."),
             Self::Inspector => tr("Choose defaults for payloads, the terminal and startup panels."),
+            Self::Advanced if !cfg!(target_os = "ios") => {
+                tr("Transfer settings and check local storage and memory usage.")
+            }
             Self::Advanced => tr("Inspect the local runtime and storage."),
             Self::About => tr("Version, updates and support."),
         }
@@ -126,7 +129,7 @@ impl SettingsSection {
                 "bericht historie opmaak regels afbreken standaard regelnummers panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json inline arrays max items per array limit line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
             }
             Self::Advanced => {
-                "opslag geheugen instellingenbestand importeren memory storage history buffer advanced runtime diagnostics flutter migration import"
+                "opslag geheugen instellingen instellingenbestand importeren exporteren reservekopie memory storage history buffer advanced runtime diagnostics settings import export backup json"
             }
             Self::About => {
                 "version license about update updates beta releases bijwerken versie auteur author michel jelsma licentie github help support"
@@ -673,21 +676,18 @@ impl Workspace {
                         .child(
                             Button::new(("broker-connection", index))
                                 .small()
-                                .ghost()
-                                .icon(if connected {
-                                    MonitorIcon::Disconnect
+                                .outline()
+                                .rounded(px(7.0))
+                                .w(px(90.0))
+                                .label(if connected {
+                                    tr("Disconnect")
                                 } else {
-                                    MonitorIcon::Connect
+                                    tr("Connect")
                                 })
                                 .tooltip(if connected {
                                     tr("Disconnect broker")
                                 } else {
                                     tr("Connect broker")
-                                })
-                                .text_color(if connected {
-                                    theme.secondary
-                                } else {
-                                    theme.success
                                 })
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if connected {
@@ -1652,6 +1652,32 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
+            .when(!cfg!(target_os = "ios"), |pane| {
+                pane.child(section_title(theme, tr("Import & export")))
+                    .child(
+                        theme.surface().p_4().flex().flex_col().gap_3()
+                            .child(div().text_size(px(12.)).text_color(theme.secondary).child(tr(
+                                "The JSON file includes brokers, preferences, charts, shortcuts and variables. Broker passwords and TLS files stay here. Check shortcuts and variables for sensitive data before sharing.",
+                            )))
+                            .child(
+                                div().flex().flex_wrap().gap_2()
+                                    .child(
+                                        Button::new("export-settings")
+                                            .small().outline()
+                                            .icon(IconName::FileText)
+                                            .label(tr("Export settings"))
+                                            .on_click(cx.listener(|view, _, _, cx| view.choose_export(cx))),
+                                    )
+                                    .child(
+                                        Button::new("import-settings")
+                                            .small().outline()
+                                            .icon(IconName::FolderOpen)
+                                            .label(tr("Import settings"))
+                                            .on_click(cx.listener(|view, _, window, cx| view.choose_import(window, cx))),
+                                    )
+                            )
+                    )
+            })
             .child(section_title(theme, tr("Running session")))
             .child(
                 theme
@@ -1720,111 +1746,71 @@ impl Workspace {
                         .child(tr("Settings are available for this session.")),
                 }),
             )
-            .when(cfg!(any(target_os = "macos", windows)), |pane| {
-                pane.child(section_title(theme, tr("Flutter migration")))
-                    .child(
-                        theme.surface().p_4().flex().flex_col().gap_3()
-                            .child(
-                                div().text_color(theme.secondary).child(
-                                    tr("Import broker profiles, charts, shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place."),
-                                ),
-                            )
-                            .child(
-                                Button::new("import-flutter-settings")
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .label(tr("Import from Flutter"))
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        if let Err(error) = view.import_flutter_settings(cx) {
-                                            view.report(crate::i18n::localized!("Flutter import failed. {error:#}", "Flutter-import mislukt. {error:#}"), true, cx);
-                                        }
-                                    })),
-                            ),
-                    )
-            })
             .into_any_element()
     }
 
-    fn import_flutter_settings(&mut self, cx: &mut Context<Self>) -> Result<()> {
-        let Some(imported) = crate::flutter_migration::load_from_flutter()? else {
-            self.report(
-                tr("No Flutter settings were found on this computer.").into(),
-                false,
-                cx,
-            );
-            return Ok(());
-        };
-        let mut merged = self.preferences.clone();
-        let mut added = 0;
-        for mut broker in imported.brokers {
-            let imported_alias = format!("{} (flutter", broker.name.to_lowercase());
-            if merged.brokers.iter().any(|existing| {
-                (existing.name.eq_ignore_ascii_case(&broker.name)
-                    || existing.name.to_lowercase().starts_with(&imported_alias))
-                    && existing.host.eq_ignore_ascii_case(&broker.host)
-                    && existing.port == broker.port
-            }) {
-                continue;
-            }
-            let original_name = broker.name.clone();
-            if merged
-                .brokers
-                .iter()
-                .any(|existing| existing.name.eq_ignore_ascii_case(&broker.name))
-            {
-                broker.name = format!("{} (Flutter)", broker.name);
-                let mut suffix = 2;
-                while merged
-                    .brokers
-                    .iter()
-                    .any(|existing| existing.name.eq_ignore_ascii_case(&broker.name))
-                {
-                    broker.name = format!("{original_name} (Flutter {suffix})");
-                    suffix += 1;
-                }
-            }
-            if let Some(charts) = imported.charts.get(&original_name) {
-                merged.charts.insert(broker.name.clone(), charts.clone());
-            }
-            merged.brokers.push(broker);
-            added += 1;
-        }
-        let mut shortcuts = 0;
-        for shortcut in imported.shortcuts {
-            if !merged.shortcuts.contains(&shortcut) {
-                merged.shortcuts.push(shortcut);
-                shortcuts += 1;
-            }
-        }
-        let mut variables = 0;
-        for (name, value) in imported.variables {
-            if let std::collections::btree_map::Entry::Vacant(entry) = merged.variables.entry(name)
-            {
-                entry.insert(value);
-                variables += 1;
-            }
-        }
-        if added + shortcuts + variables > 0 {
-            if let Some(store) = &self.store {
-                store.write(&merged)?;
-            } else {
-                anyhow::bail!(tr("Settings storage is unavailable."));
-            }
-            self.preferences = merged;
-            for _ in 0..added {
-                self.inactive_monitors
-                    .push(Some(crate::monitor::Monitor::new(
-                        self.preferences.default_scope,
-                        self.preferences.default_match,
-                    )));
-            }
-        }
-        self.report(
-            crate::i18n::localized!("Flutter import complete: {added} brokers, {shortcuts} shortcuts, {variables} variables added.", "Flutter-import voltooid. {added} brokers, {shortcuts} snelkoppelingen en {variables} variabelen toegevoegd."),
-            false,
-            cx,
-        );
-        Ok(())
+    fn choose_export(&self, cx: &mut Context<Self>) {
+        let dirs = directories::UserDirs::new();
+        let directory = dirs
+            .as_ref()
+            .map(|dirs| dirs.document_dir().unwrap_or_else(|| dirs.home_dir()))
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let chosen = cx.prompt_for_new_path(directory, Some("MQTT Monitor.json"));
+        cx.spawn(async move |this, cx| {
+            let Ok(result) = chosen.await else { return };
+            let _ = this.update(cx, |view, cx| match result {
+                Ok(Some(path)) => match view.preferences.export_settings(&path) {
+                    Ok(()) => view.report(tr("Settings exported.").into(), false, cx),
+                    Err(error) => view.report(error.to_string(), true, cx),
+                },
+                Ok(None) => {}
+                Err(error) => view.report(error.to_string(), true, cx),
+            });
+        })
+        .detach();
+    }
+
+    fn choose_import(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Import settings").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(result) = chosen.await else { return };
+            let _ = this.update_in(cx, |view, window, cx| {
+                let path = match result {
+                    Ok(Some(mut paths)) => match paths.pop() {
+                        Some(path) => path,
+                        None => return,
+                    },
+                    Ok(None) => return,
+                    Err(error) => return view.report(error.to_string(), true, cx),
+                };
+                let workspace = cx.entity().downgrade();
+                let description = format!("{}\n\n{}", path.file_name().unwrap_or_default().to_string_lossy(),
+                    tr("Importing replaces preferences and closes active connections. Existing brokers and their passwords are kept."));
+                window.open_alert_dialog(cx, move |dialog, _, _| {
+                    let workspace = workspace.clone();
+                    let path = path.clone();
+                    dialog.confirm()
+                        .title(tr("Import settings?"))
+                        .description(description.clone())
+                        .ok_text(tr("Import"))
+                        .cancel_text(tr("Cancel"))
+                        .on_ok(move |_, window, cx| {
+                            let _ = workspace.update(cx, |view, cx| {
+                                match view.preferences.import_settings(&path) {
+                                    Ok(preferences) => view.apply_import(preferences, window, cx),
+                                    Err(error) => view.report(error.to_string(), true, cx),
+                                }
+                            });
+                            true
+                        })
+                });
+            });
+        }).detach();
     }
 
     fn toggle(
@@ -2776,6 +2762,8 @@ mod tests {
         assert!(SettingsSection::Inspector.matches("minify json"));
         assert!(SettingsSection::Shortcuts.matches("publish qos"));
         assert!(SettingsSection::Brokers.matches("mqtt port"));
+        assert!(SettingsSection::Advanced.matches("export settings"));
+        assert!(SettingsSection::Advanced.matches("instellingen importeren"));
         assert!(!SettingsSection::Interface.matches("mqtt port"));
     }
 }

@@ -76,6 +76,7 @@ pub struct Workspace {
     pub focus: FocusHandle,
     pub route_started: Option<Instant>,
     monitor_refresh: Arc<Notify>,
+    startup_task: Option<gpui_kit::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -112,6 +113,70 @@ impl Workspace {
     }
 
     pub(crate) fn from_preferences(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        store: Option<PreferenceStore>,
+        preferences: Preferences,
+        notice: Option<(String, bool)>,
+    ) -> Self {
+        let mut view = Self::build_view(window, cx, store, preferences, notice);
+        let auto_connect = std::env::var("MQTT_MONITOR_AUTO_CONNECT").as_deref() == Ok("1");
+        let startup_targets = if auto_connect {
+            vec![view.preferences.active]
+        } else {
+            match view.preferences.startup_connection {
+                crate::preferences::StartupConnection::Connect => vec![view.preferences.active],
+                crate::preferences::StartupConnection::Last => {
+                    view.preferences.connected_brokers.clone()
+                }
+                crate::preferences::StartupConnection::Disconnected => Vec::new(),
+            }
+        };
+        if (auto_connect
+            || view.preferences.startup_connection != crate::preferences::StartupConnection::Last)
+            && !view.preferences.connected_brokers.is_empty()
+        {
+            view.preferences.connected_brokers.clear();
+            view.save(cx);
+        }
+        // Keychain can wait for an access prompt. Resolve startup passwords off the
+        // UI thread, after the first window has had a chance to appear.
+        let startup_profiles: Vec<_> = startup_targets
+            .into_iter()
+            .filter_map(|index| {
+                view.preferences
+                    .brokers
+                    .get(index)
+                    .cloned()
+                    .map(|broker| (index, broker))
+            })
+            .collect();
+        if !startup_profiles.is_empty() {
+            let executor = cx.background_executor().clone();
+            view.startup_task = Some(cx.spawn(async move |entity, cx| {
+                executor.timer(Duration::from_millis(100)).await;
+                for (index, broker) in startup_profiles {
+                    let (broker, password) = executor
+                        .spawn(async move {
+                            let password = broker.saved_password();
+                            (broker, password)
+                        })
+                        .await;
+                    let _ = entity.update(cx, |view, cx| {
+                        view.connect_broker_ready(index, broker, password, cx);
+                    });
+                }
+            }));
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if view.preferences.check_updates && !cfg!(test) {
+            view.check_updates(cx);
+        }
+        view.start_updates(cx);
+        view
+    }
+
+    fn build_view(
         window: &mut Window,
         cx: &mut Context<Self>,
         store: Option<PreferenceStore>,
@@ -305,64 +370,43 @@ impl Workspace {
             focus,
             route_started: None,
             monitor_refresh: Arc::new(Notify::new()),
+            startup_task: None,
             _subscriptions: subscriptions,
         };
         view.update_theme(window, cx);
-        let auto_connect = std::env::var("MQTT_MONITOR_AUTO_CONNECT").as_deref() == Ok("1");
-        let startup_targets = if auto_connect {
-            vec![view.preferences.active]
-        } else {
-            match view.preferences.startup_connection {
-                crate::preferences::StartupConnection::Connect => vec![view.preferences.active],
-                crate::preferences::StartupConnection::Last => {
-                    view.preferences.connected_brokers.clone()
-                }
-                crate::preferences::StartupConnection::Disconnected => Vec::new(),
-            }
-        };
-        if (auto_connect
-            || view.preferences.startup_connection != crate::preferences::StartupConnection::Last)
-            && !view.preferences.connected_brokers.is_empty()
-        {
-            view.preferences.connected_brokers.clear();
-            view.save(cx);
-        }
-        // Keychain can wait for an access prompt. Resolve startup passwords off the
-        // UI thread, after the first window has had a chance to appear.
-        let startup_profiles: Vec<_> = startup_targets
-            .into_iter()
-            .filter_map(|index| {
-                view.preferences
-                    .brokers
-                    .get(index)
-                    .cloned()
-                    .map(|broker| (index, broker))
-            })
-            .collect();
-        if !startup_profiles.is_empty() {
-            let executor = cx.background_executor().clone();
-            cx.spawn(async move |entity, cx| {
-                executor.timer(Duration::from_millis(100)).await;
-                for (index, broker) in startup_profiles {
-                    let (broker, password) = executor
-                        .spawn(async move {
-                            let password = broker.saved_password();
-                            (broker, password)
-                        })
-                        .await;
-                    let _ = entity.update(cx, |view, cx| {
-                        view.connect_broker_ready(index, broker, password, cx);
-                    });
-                }
-            })
-            .detach();
-        }
-        #[cfg(any(target_os = "macos", windows))]
-        if view.preferences.check_updates && !cfg!(test) {
-            view.check_updates(cx);
-        }
-        view.start_updates(cx);
         view
+    }
+
+    pub(crate) fn apply_import(
+        &mut self,
+        preferences: Preferences,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(store) = &self.store else {
+            return self.report(tr("Settings storage is unavailable.").into(), true, cx);
+        };
+        // Finish the atomic write before changing the current session.
+        if let Err(error) = store.write(&preferences) {
+            return self.report(error.to_string(), true, cx);
+        }
+        self.monitor.disconnect();
+        for monitor in self.inactive_monitors.iter().flatten() {
+            monitor.disconnect();
+        }
+        crate::i18n::activate(preferences.language, cx);
+        let mut next = Self::build_view(window, cx, self.store.take(), preferences, None);
+        next.page = Page::Settings;
+        next.section = SettingsSection::Advanced;
+        // The existing refresh task follows this entity. Do not start a second
+        // loop, reconnect brokers or interrupt an in-progress app update.
+        next.monitor_refresh = self.monitor_refresh.clone();
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            next.update_state = std::mem::take(&mut self.update_state);
+        }
+        *self = next;
+        self.report(tr("Settings imported.").into(), false, cx);
     }
 
     fn start_updates(&self, cx: &mut Context<Self>) {
@@ -1022,6 +1066,59 @@ impl Workspace {
 mod kit_tests {
     use super::*;
     use gpui_kit::{TestAppContext, base::Root, component::WindowExt};
+
+    #[gpui_kit::test]
+    fn settings_import_rebuilds_the_view_only_after_saving(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                Workspace::from_preferences(
+                    window,
+                    cx,
+                    Some(PreferenceStore::for_test(file.clone())),
+                    Preferences {
+                        startup_connection: crate::preferences::StartupConnection::Disconnected,
+                        ..Preferences::default()
+                    },
+                    None,
+                )
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        cx.update(|window, cx| {
+            workspace.update(cx, |view, cx| {
+                let mut imported = view.preferences.clone();
+                imported.brokers.push(crate::preferences::Broker {
+                    name: "Studio".into(),
+                    ..Default::default()
+                });
+                imported.default_payload_bytes = true;
+                let refresh = view.monitor_refresh.clone();
+                view.apply_import(imported, window, cx);
+                assert!(view.page == Page::Settings && view.section == SettingsSection::Advanced);
+                assert!(view.payload_bytes);
+                assert!(Arc::ptr_eq(&refresh, &view.monitor_refresh));
+                assert_eq!(view.connected_broker_count(), 0);
+                assert!(view.broker_monitor(1).is_some());
+                assert_eq!(
+                    view.store.as_ref().unwrap().read().unwrap().brokers.len(),
+                    2
+                );
+
+                // A directory cannot be replaced with a settings file.
+                view.store = Some(PreferenceStore::for_test(dir.path().to_owned()));
+                view.apply_import(Preferences::default(), window, cx);
+                assert_eq!(view.preferences.brokers.len(), 2);
+                assert!(view.notice.as_ref().unwrap().1);
+            });
+            window.draw(cx).clear(cx);
+        });
+    }
 
     #[gpui_kit::test]
     fn publish_can_save_and_load_a_shortcut_from_its_menu(cx: &mut TestAppContext) {
