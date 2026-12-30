@@ -9,14 +9,14 @@ use crate::workspace::Workspace;
 
 /// Only commit finished gestures. Typing 7500 must not first trim the
 /// selected topic to 7, 75 or 750 messages.
-pub(crate) struct HistoryLimit {
+pub(crate) struct ItemLimit {
     slider: Entity<SliderState>,
     number: Entity<InputState>,
     max: usize,
     _subscriptions: [Subscription; 2],
 }
 
-impl HistoryLimit {
+impl ItemLimit {
     pub fn new(
         value: usize,
         max: usize,
@@ -101,7 +101,7 @@ impl HistoryLimit {
         self.slider.read(cx).value().start() as usize
     }
 
-    pub fn render(&self, label: &'static str, theme: Palette) -> Div {
+    pub fn render(&self, id: &'static str, label: &'static str, theme: Palette) -> Div {
         div()
             .w_full()
             .flex()
@@ -117,7 +117,7 @@ impl HistoryLimit {
                     .child(div().flex_1().min_w_0().child(label))
                     .child(
                         div()
-                            .debug_selector(|| "mqtt-history-number".into())
+                            .debug_selector(move || format!("mqtt-{id}-number"))
                             .w(px(88.))
                             .flex_shrink_0()
                             .child(Input::new(&self.number).aria_label(label)),
@@ -125,7 +125,7 @@ impl HistoryLimit {
             )
             .child(
                 div()
-                    .debug_selector(|| "mqtt-history-slider".into())
+                    .debug_selector(move || format!("mqtt-{id}-slider"))
                     .px_2()
                     .flex()
                     .items_center()
@@ -172,8 +172,17 @@ mod tests {
             Root::new(view, window, cx)
         });
         let workspace = workspace.unwrap();
-        cx.simulate_resize(size(px(1024.), px(900.)));
+        cx.simulate_resize(size(px(1024.), px(1050.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
+        let input = cx.debug_bounds("mqtt-inline-array-number").unwrap();
+        cx.simulate_click(input.center(), Default::default());
+        cx.simulate_keystrokes("cmd-a");
+        cx.simulate_input("3");
+        cx.simulate_keystrokes("enter");
+        workspace.read_with(cx, |view, cx| {
+            assert_eq!(view.inline_arrays.value(cx), 3);
+            assert_eq!(view.preferences.json_inline_array_max_items, 3);
+        });
         let input = cx.debug_bounds("mqtt-history-number").unwrap();
         cx.simulate_click(input.center(), Default::default());
         cx.simulate_keystrokes("cmd-a");

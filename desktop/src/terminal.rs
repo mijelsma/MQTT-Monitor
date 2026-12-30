@@ -61,13 +61,15 @@ pub(crate) struct Update {
     lines: Vec<String>,
 }
 
-fn display_line(raw: &str, format: TerminalJson) -> ansi::Line {
+fn display_line(raw: &str, format: TerminalJson, inline_limit: usize) -> ansi::Line {
     if format != TerminalJson::Original
         && raw.trim_start().starts_with(['{', '['])
         && serde_json::from_str::<serde_json::Value>(raw).is_ok()
     {
-        let formatted =
-            crate::inspector_payload::format_json(raw, format == TerminalJson::Minified);
+        let formatted = crate::inspector_payload::format_json(
+            raw,
+            (format == TerminalJson::Pretty).then_some(inline_limit),
+        );
         return ansi::decode(&formatted);
     }
     ansi::decode(raw)
@@ -112,6 +114,12 @@ impl Terminal {
     pub(crate) fn set_json(&mut self, json: TerminalJson) {
         self.json = json;
         self.reflow();
+    }
+
+    pub(crate) fn inline_limit_changed(&self) {
+        if self.json == TerminalJson::Pretty {
+            self.reflow();
+        }
     }
 
     fn reflow(&self) {
@@ -375,6 +383,7 @@ impl Workspace {
         let connected = self.monitor.connection() == ConnectionState::Connected;
         let wrap = terminal.wrap;
         let format = terminal.json;
+        let inline_limit = self.preferences.json_inline_array_max_items;
         let wide = width >= 480.;
         let entity = cx.entity().downgrade();
         let width = terminal.content_width.clone();
@@ -384,7 +393,7 @@ impl Workspace {
                 terminal
                     .lines
                     .get(index)
-                    .map(|raw| display_line(raw, format).styled())
+                    .map(|raw| display_line(raw, format, inline_limit).styled())
             });
             let row = div().w_full().min_h(px(19.));
             if wrap {
@@ -844,14 +853,18 @@ mod tests {
     #[test]
     fn formatting_only_applies_to_complete_json_messages() {
         let json = "{\n \"a\": [1, 2]\n}";
-        assert_eq!(display_line(json, TerminalJson::Original).text, json);
+        assert_eq!(display_line(json, TerminalJson::Original, 2).text, json);
         assert_eq!(
-            display_line(json, TerminalJson::Minified).text,
+            display_line(json, TerminalJson::Minified, 2).text,
             r#"{"a":[1,2]}"#
         );
         assert_eq!(
-            display_line(json, TerminalJson::Pretty).text,
+            display_line(json, TerminalJson::Pretty, 1).text,
             "{\n  \"a\": [\n    1,\n    2\n  ]\n}"
+        );
+        assert_eq!(
+            display_line(json, TerminalJson::Pretty, 2).text,
+            "{\n  \"a\": [1, 2]\n}"
         );
         for message in [
             "[I] ready",
@@ -863,7 +876,7 @@ mod tests {
         ] {
             let expected = ansi::decode(message).text;
             for format in [TerminalJson::Pretty, TerminalJson::Minified] {
-                assert_eq!(display_line(message, format).text, expected);
+                assert_eq!(display_line(message, format, 2).text, expected);
             }
         }
     }

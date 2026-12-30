@@ -20,7 +20,7 @@ use crate::panel_motion::{Panel, PanelMotion, PanelResize, duration};
 use crate::preferences::{
     Appearance, ChartSource, PreferenceStore, Preferences, PublishDraft, qos,
 };
-use crate::settings::{Editor, HistoryLimit, SettingsSection};
+use crate::settings::{Editor, ItemLimit, SettingsSection};
 use crate::theme::Palette;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -49,7 +49,8 @@ pub struct Workspace {
     pub payload_input: Entity<EditorState>,
     pub animation_speed: Entity<SliderState>,
     pub rate_samples: Entity<SliderState>,
-    pub(crate) open_history: HistoryLimit,
+    pub(crate) open_history: ItemLimit,
+    pub(crate) inline_arrays: ItemLimit,
     pub publish_qos: u8,
     pub publish_retained: bool,
     pub payload_bytes: bool,
@@ -134,7 +135,22 @@ impl Workspace {
                 .step(1.0)
                 .default_value(f32::from(preferences.rate_samples))
         });
-        let open_history = HistoryLimit::new(
+        let inline_arrays = ItemLimit::new(
+            preferences.json_inline_array_max_items,
+            Preferences::MAX_INLINE_ARRAY_ITEMS,
+            window,
+            cx,
+            |view, value, cx| {
+                if view.preferences.json_inline_array_max_items != value {
+                    view.preferences.json_inline_array_max_items = value;
+                    if let Some(terminal) = &view.terminal {
+                        terminal.inline_limit_changed();
+                    }
+                    view.save(cx);
+                }
+            },
+        );
+        let open_history = ItemLimit::new(
             if preferences.open_topic_history == 0 {
                 Preferences::DEFAULT_OPEN_TOPIC_HISTORY
             } else {
@@ -229,6 +245,7 @@ impl Workspace {
             animation_speed: slider,
             rate_samples,
             open_history,
+            inline_arrays,
             publish_retained: false,
             payload_open: true,
             terminal: None,

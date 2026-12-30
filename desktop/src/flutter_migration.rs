@@ -277,6 +277,10 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
     if let Some(value) = number(plist, "settings.messageRateSampleSize") {
         preferences.rate_samples = value.clamp(2, 50) as u8;
     }
+    if let Some(value) = number(plist, "settings.jsonInlineArrayMaxItems") {
+        preferences.json_inline_array_max_items =
+            value.clamp(1, Preferences::MAX_INLINE_ARRAY_ITEMS as u64) as usize;
+    }
     if let Some(value) = number(plist, "settings.pulseFadeMs") {
         preferences.topic_pulse = if value < 375 {
             TopicPulse::Brief
@@ -513,9 +517,13 @@ mod tests {
 
     #[test]
     fn imports_preferences_without_saved_broker_profiles() {
-        let plist = serde_json::json!({"flutter.settings.themeMode":"light"});
+        let plist = serde_json::json!({
+            "flutter.settings.themeMode":"light",
+            "flutter.settings.jsonInlineArrayMaxItems": 4
+        });
         let imported = convert(&plist).unwrap().unwrap();
         assert!(matches!(imported.appearance, Appearance::Light));
+        assert_eq!(imported.json_inline_array_max_items, 4);
         assert_eq!(imported.brokers.len(), 1);
     }
 

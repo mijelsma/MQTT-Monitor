@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 
 use super::{
-    Editor, HistoryLimit, SettingsSection, appearance_choice, choice_group, field, input_value,
+    Editor, ItemLimit, SettingsSection, appearance_choice, choice_group, field, input_value,
     section_title, setting_row,
 };
 use crate::credentials;
@@ -127,7 +127,7 @@ struct SubscriptionEditor {
     filter: Entity<InputState>,
     qos: u8,
     history: bool,
-    retention: HistoryLimit,
+    retention: ItemLimit,
 }
 
 impl BrokerEditor {
@@ -782,7 +782,7 @@ impl Workspace {
             qos: existing.map_or(1, |sub| sub.qos),
             history: existing.is_none_or(|sub| sub.history_limit != Some(0)),
             // The broker draft is committed by Save subscription.
-            retention: HistoryLimit::new(
+            retention: ItemLimit::new(
                 retention,
                 mqtt_monitor::Subscription::MAX_HISTORY,
                 window,
@@ -875,7 +875,7 @@ impl Workspace {
                             })),
                     ))
                     .when(sub.history, |card| {
-                        card.child(sub.retention.render("Messages per topic", theme))
+                        card.child(sub.retention.render("history", "Messages per topic", theme))
                     }),
             )
             .into_any_element()

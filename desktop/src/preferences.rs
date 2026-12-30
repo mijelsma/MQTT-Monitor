@@ -375,6 +375,7 @@ pub struct Preferences {
     pub default_panels: [bool; 4],
     pub last_panels: Option<[bool; 4]>,
     pub json_line_numbers: bool,
+    pub json_inline_array_max_items: usize,
     pub json_minified: bool,
     pub terminal_wrap: bool,
     pub terminal_json: TerminalJson,
@@ -415,6 +416,7 @@ impl Default for Preferences {
             default_panels: [true, false, false, false],
             last_panels: None,
             json_line_numbers: true,
+            json_inline_array_max_items: 1,
             json_minified: false,
             terminal_wrap: true,
             terminal_json: TerminalJson::Original,
@@ -432,6 +434,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub const MAX_INLINE_ARRAY_ITEMS: usize = 10;
     pub const DEFAULT_OPEN_TOPIC_HISTORY: usize = 5_000;
 
     pub(crate) fn merge_inspector_panels(&mut self) {
@@ -558,6 +561,9 @@ impl PreferenceStore {
         preferences.connected_brokers.dedup();
         preferences.split_fraction = preferences.split_fraction.clamp(0.25, 0.75);
         preferences.rate_samples = preferences.rate_samples.clamp(2, 50);
+        preferences.json_inline_array_max_items = preferences
+            .json_inline_array_max_items
+            .clamp(1, Preferences::MAX_INLINE_ARRAY_ITEMS);
         preferences.open_topic_history = preferences
             .open_topic_history
             .min(mqtt_monitor::MAX_OPEN_TOPIC_HISTORY);
@@ -610,6 +616,7 @@ mod tests {
         assert!(settings.highlight_selection);
         assert!(settings.show_rate_graph);
         assert!(settings.json_line_numbers);
+        assert_eq!(settings.json_inline_array_max_items, 1);
         assert!(!settings.json_minified);
         assert!(settings.terminal_wrap);
         assert_eq!(settings.terminal_json, TerminalJson::Original);
@@ -685,6 +692,7 @@ mod tests {
         settings.topic_pulse = TopicPulse::Extended;
         settings.last_panels = Some([true, true, false, false]);
         settings.json_line_numbers = false;
+        settings.json_inline_array_max_items = 6;
         settings.json_minified = true;
         settings.terminal_wrap = false;
         settings.terminal_json = TerminalJson::Minified;
@@ -702,6 +710,7 @@ mod tests {
         assert_eq!(reopened.topic_pulse.millis(), 1000);
         assert_eq!(reopened.last_panels, Some([true, true, false, false]));
         assert!(!reopened.json_line_numbers);
+        assert_eq!(reopened.json_inline_array_max_items, 6);
         assert!(reopened.json_minified);
         assert!(!reopened.terminal_wrap);
         assert_eq!(reopened.terminal_json, TerminalJson::Minified);

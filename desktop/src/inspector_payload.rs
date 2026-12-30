@@ -150,21 +150,24 @@ enum Token {
 
 // Reflow validated JSON tokens instead of serializing a Value. This keeps key
 // order, duplicate keys, numeric precision and string escapes intact.
-pub(crate) fn format_json(text: &str, minify: bool) -> String {
+// None minifies the entire document. A limit only applies to scalar arrays.
+pub(crate) fn format_json(text: &str, inline_limit: Option<usize>) -> String {
     let mut formatted = String::with_capacity(text.len());
     let mut depth = 0;
     let mut previous = "";
-    for (range, _) in json_tokens(text) {
-        let token = &text[range];
-        if !minify {
+    let tokens = json_tokens(text);
+    let mut inline = false;
+    for (index, (range, _)) in tokens.iter().enumerate() {
+        let token = &text[range.clone()];
+        if let Some(limit) = inline_limit {
             let open = matches!(previous, "{" | "[");
             let close = matches!(token, "}" | "]");
             if close {
                 depth -= 1;
             }
-            if previous == ":" {
+            if previous == ":" || (inline && previous == ",") {
                 formatted.push(' ');
-            } else if previous == "," || (open != close) {
+            } else if !inline && (previous == "," || open != close) {
                 // Empty arrays and objects stay on one line.
                 formatted.push('\n');
                 formatted.extend(std::iter::repeat_n(' ', depth * 2));
@@ -172,11 +175,29 @@ pub(crate) fn format_json(text: &str, minify: bool) -> String {
             if matches!(token, "{" | "[") {
                 depth += 1;
             }
+            // An inline array cannot contain another container.
+            if token == "[" {
+                inline = inline_array(text, &tokens[index + 1..], limit);
+            } else if token == "]" {
+                inline = false;
+            }
         }
         formatted.push_str(token);
         previous = token;
     }
     formatted
+}
+
+fn inline_array(text: &str, tail: &[(Range<usize>, Token)], limit: usize) -> bool {
+    let mut items = 0;
+    for (range, token) in tail {
+        match token {
+            Token::Literal | Token::String if items < limit => items += 1,
+            Token::Punctuation if &text[range.clone()] == "," => continue,
+            _ => return &text[range.clone()] == "]",
+        }
+    }
+    false
 }
 
 // Only call with JSON validated by serde_json.
@@ -237,11 +258,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn inline_array_limit_is_inclusive_and_only_counts_scalar_values() {
+        let raw = r#"[[0,0,0],[0,0,0,0],[null,true,"a,]"],[{}],[],[1.2300,4e+09]]"#;
+        let pretty = format_json(raw, Some(3));
+        assert_eq!(
+            pretty,
+            r#"[
+  [0, 0, 0],
+  [
+    0,
+    0,
+    0,
+    0
+  ],
+  [null, true, "a,]"],
+  [
+    {}
+  ],
+  [],
+  [1.2300, 4e+09]
+]"#
+        );
+        assert_eq!(format_json(&pretty, None), raw);
+        assert_eq!(format_json("[[0]]", Some(10)), "[\n  [0]\n]");
+    }
+
+    #[test]
     fn formatting_only_changes_whitespace_outside_strings() {
         let raw = r#"{ "z" : [ {}, [], " a   \"x\" \u00e9 " ], "a" : 1.2300, "a": 4e+09 }"#;
         let compact = r#"{"z":[{},[]," a   \"x\" \u00e9 "],"a":1.2300,"a":4e+09}"#;
-        assert_eq!(format_json(raw, true), compact);
-        let pretty = format_json(compact, false);
+        assert_eq!(format_json(raw, None), compact);
+        let pretty = format_json(compact, Some(3));
         assert_eq!(
             pretty,
             r#"{
@@ -254,7 +301,7 @@ mod tests {
   "a": 4e+09
 }"#
         );
-        assert_eq!(format_json(&pretty, true), compact);
+        assert_eq!(format_json(&pretty, None), compact);
     }
 
     #[test]

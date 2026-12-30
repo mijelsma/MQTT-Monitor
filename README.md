@@ -20,6 +20,8 @@ In **Message**, drag over part of the topic path to select it and copy it with C
 
 For a complete JSON preview in **Message** or **History → Payload**, use **Minify** to collapse it to one line and **Prettify** to restore indentation. Both views use **Settings → Inspector → Payload reader → Prettify JSON** when you select a topic. The toolbar changes the format for the current topic only. Copy still uses the original payload.
 
+Set **Max items per inline array** in the same panel to a value from 1 to 10 (default 1). At 3, Pretty JSON shows `[0, 0, 0]` on one line and splits four values across lines. Arrays containing objects or other arrays always expand. This also applies to Pretty JSON in the terminal.
+
 In **History**, click a row or use the up and down buttons to browse messages without leaving the list. Each selection is compared with the immediately preceding message on the same topic. Choose **Payload** to read the selected message, **Diff** for inline changes, or **Split** for synchronized columns. The default layout adapts to the pane width. When the preceding message is unavailable, the selected payload appears instead.
 
 Pin a row to compare several messages against the same baseline. Unpin it to resume comparing with the previous message. Red marks removals and green marks additions. Use the swap button to reverse the comparison. JSON is formatted by field when possible. Choose **RAW** to compare the original content. Binary payloads are compared in hexadecimal. Comparison requires both payloads to be available and supports up to 1 MiB per message.

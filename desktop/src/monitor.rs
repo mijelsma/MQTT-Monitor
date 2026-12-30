@@ -1,8 +1,10 @@
+use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use gpui_kit::SharedString;
 use mqtt_monitor::{
     BrokerConnection, BrowserOptions, ConnectionState, HistoryPreview, LiveTopicRow, MessageDetail,
     MonitorSession, MonitorSnapshot, OutlineRequest, TopicBrowser, TopicMessageStats,
@@ -99,18 +101,32 @@ pub struct Inspection {
 }
 
 pub struct JsonPreview {
-    pretty: String,
-    minified: std::sync::OnceLock<String>,
+    minified: SharedString,
+    pretty: RefCell<Option<(usize, SharedString)>>,
 }
 
 impl JsonPreview {
-    pub fn text(&self, minify: bool) -> &str {
-        if minify {
-            self.minified
-                .get_or_init(|| crate::inspector_payload::format_json(&self.pretty, true))
-        } else {
-            &self.pretty
+    fn new(text: &str) -> Self {
+        Self {
+            minified: crate::inspector_payload::format_json(text, None).into(),
+            pretty: RefCell::default(),
         }
+    }
+
+    pub fn text(&self, minify: bool, limit: usize) -> SharedString {
+        if minify {
+            return self.minified.clone();
+        }
+        let mut cached = self.pretty.borrow_mut();
+        if let Some((previous, text)) = &*cached
+            && *previous == limit
+        {
+            return text.clone();
+        }
+        let text: SharedString =
+            crate::inspector_payload::format_json(&self.minified, Some(limit)).into();
+        *cached = Some((limit, text.clone()));
+        text
     }
 }
 
@@ -126,10 +142,7 @@ impl Inspection {
                 .preview
                 .as_deref()
                 .filter(|_| json.is_some())
-                .map(|text| JsonPreview {
-                    pretty: crate::inspector_payload::format_json(text, false),
-                    minified: Default::default(),
-                }),
+                .map(JsonPreview::new),
             bytes: session.payload_prefix(id, message.sequence, usize::MAX),
             stats: session.topic_message_stats(id, rate_samples),
             numeric_fields: crate::charts::numeric_fields(json.as_ref()),
@@ -456,6 +469,16 @@ pub fn state_name(state: ConnectionState) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_the_array_limit_reflows_an_existing_preview() {
+        let preview = JsonPreview::new("[ 1, 2 ]");
+        let expanded = preview.text(false, 1);
+        assert_eq!(&*expanded, "[\n  1,\n  2\n]");
+        assert_eq!(&*preview.text(false, 2), "[1, 2]");
+        assert_eq!(&*preview.text(true, 2), "[1,2]");
+        assert_eq!(preview.text(false, 1), expanded);
+    }
 
     #[test]
     #[ignore = "requires Mosquitto on 127.0.0.1:1884"]

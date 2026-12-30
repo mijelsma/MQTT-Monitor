@@ -1,7 +1,7 @@
 mod broker;
-mod history_limit;
+mod item_limit;
 
-pub(crate) use history_limit::HistoryLimit;
+pub(crate) use item_limit::ItemLimit;
 
 use anyhow::{Result, ensure};
 use broker::BrokerEditor;
@@ -117,7 +117,7 @@ impl SettingsSection {
                 "density compact comfortable layout payload previews badges counts activity pulse duration selection"
             }
             Self::Inspector => {
-                "panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
+                "panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json inline arrays max items per array limit line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
             }
             Self::Advanced => {
                 "memory storage history buffer advanced runtime diagnostics flutter migration import"
@@ -1282,7 +1282,12 @@ impl Workspace {
                         self.preferences.json_line_numbers,
                         |prefs, checked| prefs.json_line_numbers = checked,
                         cx,
-                    )),
+                    ))
+                    .child(self.inline_arrays.render("inline-array", "Max items per inline array", theme))
+                    .child(
+                        div().px_4().pb_3().text_size(px(12.)).text_color(theme.muted)
+                            .child("Pretty JSON keeps short arrays of simple values on one line in Message, History and Terminal. Longer arrays use one line per item.")
+                    ),
             )
             .child(section_title(theme, "Terminal"))
             .child(
@@ -1329,7 +1334,7 @@ impl Workspace {
                             })),
                     ))
                     .when(self.preferences.open_topic_history != 0, |card| {
-                        card.child(self.open_history.render("Messages for the selected topic", theme))
+                        card.child(self.open_history.render("history", "Messages for the selected topic", theme))
                     }),
             )
             .child(section_title(theme, "Panels at startup"))
@@ -2602,6 +2607,7 @@ mod tests {
         assert!(SettingsSection::Topics.matches("topic preview"));
         assert!(SettingsSection::Interface.matches("forest theme"));
         assert!(SettingsSection::Inspector.matches("json line numbers"));
+        assert!(SettingsSection::Inspector.matches("inline arrays"));
         assert!(SettingsSection::Inspector.matches("terminal wrap lines"));
         assert!(SettingsSection::Inspector.matches("default json format"));
         assert!(SettingsSection::Inspector.matches("minify json"));

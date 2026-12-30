@@ -558,7 +558,10 @@ impl Workspace {
 
     fn json_preview(&self, json: &crate::monitor::JsonPreview, theme: Palette) -> AnyElement {
         code_preview(
-            json.text(self.json_minified),
+            &json.text(
+                self.json_minified,
+                self.preferences.json_inline_array_max_items,
+            ),
             self.preferences.json_line_numbers && !self.json_minified,
             self.monitor.selected,
             theme,
