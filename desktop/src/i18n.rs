@@ -320,8 +320,8 @@ pub fn tr(english: &'static str) -> &'static str {
         "Name" => "Naam",
         "New subscription" => "Nieuw abonnement",
         "Newer message" => "Nieuwer bericht",
-        "No Flutter settings were found on this Mac." => {
-            "Geen Flutter-instellingen gevonden op deze Mac."
+        "No Flutter settings were found on this computer." => {
+            "Geen Flutter-instellingen gevonden op deze computer."
         }
         "No graphs yet" => "Nog geen grafieken",
         "No group" => "Geen groep",
@@ -589,6 +589,12 @@ pub fn tr(english: &'static str) -> &'static str {
         "Only applies to new topic filters." => "Geldt alleen voor nieuwe topicfilters.",
         "Remember earlier messages for new subscriptions." => {
             "Bewaar eerdere berichten voor nieuwe abonnementen."
+        }
+        "Re-enter the broker password once in Settings after migrating from Flutter." => {
+            "Vul na de overstap vanuit Flutter het brokerwachtwoord eenmalig opnieuw in bij Instellingen."
+        }
+        "Password saved in the system vault. Enter a new value to replace it." => {
+            "Wachtwoord in de systeemkluis. Typ een nieuw wachtwoord om het te vervangen."
         }
         _ => english,
     }

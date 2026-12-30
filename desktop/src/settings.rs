@@ -1714,7 +1714,7 @@ impl Workspace {
                         .child(tr("Settings are available for this session.")),
                 }),
             )
-            .when(cfg!(target_os = "macos"), |pane| {
+            .when(cfg!(any(target_os = "macos", windows)), |pane| {
                 pane.child(section_title(theme, tr("Flutter migration")))
                     .child(
                         theme.surface().p_4().flex().flex_col().gap_3()
@@ -1742,7 +1742,7 @@ impl Workspace {
     fn import_flutter_settings(&mut self, cx: &mut Context<Self>) -> Result<()> {
         let Some(imported) = crate::flutter_migration::load_from_flutter()? else {
             self.report(
-                tr("No Flutter settings were found on this Mac.").into(),
+                tr("No Flutter settings were found on this computer.").into(),
                 false,
                 cx,
             );

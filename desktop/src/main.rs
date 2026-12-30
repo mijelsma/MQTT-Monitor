@@ -1,12 +1,13 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use crate::i18n::tr;
 // GPUI's derive macros refer to `gpui` even when consumed through the Kit facade.
 extern crate gpui_kit as gpui;
 
 mod charts;
 mod credentials;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod flutter_migration;
-#[cfg(not(any(target_os = "macos", test)))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", test)))]
 mod flutter_migration {
     pub fn load_from_flutter() -> anyhow::Result<Option<crate::preferences::Preferences>> {
         Ok(None)

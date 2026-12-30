@@ -1,4 +1,4 @@
-//! One-time, read-only import of the Flutter app's macOS preferences.
+//! One-time, read-only import of the Flutter app's desktop preferences.
 //! The original plist and Keychain entries remain owned by Flutter.
 
 use std::collections::BTreeMap;
@@ -13,6 +13,7 @@ use crate::preferences::{
     Scope, StartupConnection, TopicPulse, WordMatch,
 };
 
+#[cfg(target_os = "macos")]
 const BUNDLE: &str = "com.micheljelsma.mqttmonitor.plist";
 const MAX_PLIST_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -46,7 +47,26 @@ pub fn load_from_flutter() -> Result<Option<Preferences>> {
     }
 }
 
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(windows)]
+pub fn load_from_flutter() -> Result<Option<Preferences>> {
+    let Some(root) = std::env::var_os("APPDATA") else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(root)
+        .join("Michel Jelsma")
+        .join("MQTT Monitor")
+        .join("shared_preferences.json");
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    anyhow::ensure!(
+        path.metadata()?.len() <= MAX_PLIST_BYTES,
+        "The Flutter settings file is too large."
+    );
+    convert(&serde_json::from_slice(&std::fs::read(path)?)?)
+}
+
+#[cfg(all(test, not(any(target_os = "macos", windows))))]
 pub fn load_from_flutter() -> Result<Option<Preferences>> {
     Ok(None)
 }
