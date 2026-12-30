@@ -50,6 +50,8 @@ pub struct Workspace {
     pub payload_input: Entity<EditorState>,
     pub animation_speed: Entity<SliderState>,
     pub rate_samples: Entity<SliderState>,
+    pub rate_interval: Entity<SliderState>,
+    pub(crate) subscription_retention: ItemLimit,
     pub(crate) open_history: ItemLimit,
     pub(crate) inline_arrays: ItemLimit,
     pub publish_qos: u8,
@@ -142,6 +144,23 @@ impl Workspace {
                 .step(1.0)
                 .default_value(f32::from(preferences.rate_samples))
         });
+        let rate_interval = cx.new(|_| {
+            SliderState::new()
+                .min(500.)
+                .max(5000.)
+                .step(500.)
+                .default_value(preferences.rate_interval_ms as f32)
+        });
+        let subscription_retention = ItemLimit::new(
+            preferences.subscription_retention,
+            mqtt_monitor::Subscription::MAX_HISTORY,
+            window,
+            cx,
+            |view, value, cx| {
+                view.preferences.subscription_retention = value;
+                view.save(cx);
+            },
+        );
         let inline_arrays = ItemLimit::new(
             preferences.json_inline_array_max_items,
             Preferences::MAX_INLINE_ARRAY_ITEMS,
@@ -205,6 +224,16 @@ impl Workspace {
                 view.save(cx);
             }),
             cx.subscribe(
+                &rate_interval,
+                |view: &mut Self, _, event: &SliderEvent, cx| match event {
+                    SliderEvent::Change(value) => {
+                        view.preferences.rate_interval_ms = value.start() as u64;
+                        cx.notify();
+                    }
+                    SliderEvent::Release(_) => view.save(cx),
+                },
+            ),
+            cx.subscribe(
                 &rate_samples,
                 |view: &mut Self, _, event: &SliderEvent, cx| {
                     let SliderEvent::Change(value) = event else {
@@ -251,6 +280,8 @@ impl Workspace {
             payload_input: payload,
             animation_speed: slider,
             rate_samples,
+            rate_interval,
+            subscription_retention,
             open_history,
             inline_arrays,
             publish_retained: false,
@@ -393,6 +424,8 @@ impl Workspace {
                                 .as_ref()
                                 .and_then(|h| h.entries.first())
                                 .map(|e| e.message.sequence);
+                            view.monitor.rate_interval =
+                                Duration::from_millis(view.preferences.rate_interval_ms);
                             changed |= view.monitor.apply(result);
                             if view.message_history_open {
                                 view.update_history_browser(before, cx);

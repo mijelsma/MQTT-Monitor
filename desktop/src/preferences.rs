@@ -372,6 +372,10 @@ pub struct Preferences {
     pub animations: bool,
     pub animation_speed: u8,
     pub rate_samples: u8,
+    pub rate_interval_ms: u64,
+    pub subscribe_qos: u8,
+    pub subscription_history: bool,
+    pub subscription_retention: usize,
     pub open_topic_history: usize,
     // Keep the former History and Shortcuts slots for compatibility with saved layouts.
     pub default_panels: [bool; 4],
@@ -415,6 +419,10 @@ impl Default for Preferences {
             animations: true,
             animation_speed: 50,
             rate_samples: 10,
+            rate_interval_ms: 1000,
+            subscribe_qos: 1,
+            subscription_history: true,
+            subscription_retention: 10,
             open_topic_history: Self::DEFAULT_OPEN_TOPIC_HISTORY,
             default_panels: [true, false, false, false],
             last_panels: None,
@@ -565,6 +573,11 @@ impl PreferenceStore {
         preferences.connected_brokers.dedup();
         preferences.split_fraction = preferences.split_fraction.clamp(0.25, 0.75);
         preferences.rate_samples = preferences.rate_samples.clamp(2, 50);
+        preferences.rate_interval_ms = preferences.rate_interval_ms.clamp(500, 5000);
+        preferences.subscribe_qos = preferences.subscribe_qos.min(2);
+        preferences.subscription_retention = preferences
+            .subscription_retention
+            .clamp(1, mqtt_monitor::Subscription::MAX_HISTORY);
         preferences.json_inline_array_max_items = preferences
             .json_inline_array_max_items
             .clamp(1, Preferences::MAX_INLINE_ARRAY_ITEMS);

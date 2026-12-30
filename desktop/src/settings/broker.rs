@@ -186,8 +186,12 @@ impl Workspace {
             vec![BrokerSubscription {
                 filter: "#".into(),
                 name: String::new(),
-                qos: 1,
-                history_limit: Some(10),
+                qos: self.preferences.subscribe_qos,
+                history_limit: Some(if self.preferences.subscription_history {
+                    self.preferences.subscription_retention
+                } else {
+                    0
+                }),
             }]
         } else {
             broker.subscriptions().into_owned()
@@ -771,7 +775,7 @@ impl Workspace {
             return;
         };
         let existing = index.and_then(|index| editor.subscriptions().get(index));
-        let retention = existing.map_or(10, |sub| {
+        let retention = existing.map_or(self.preferences.subscription_retention, |sub| {
             sub.history_limit
                 .unwrap_or(mqtt_monitor::Subscription::MAX_HISTORY)
                 .max(1)
@@ -790,8 +794,10 @@ impl Workspace {
                 "e.g. home/+/sensor/#",
                 existing.map_or("", |sub| &sub.filter),
             ),
-            qos: existing.map_or(1, |sub| sub.qos),
-            history: existing.is_none_or(|sub| sub.history_limit != Some(0)),
+            qos: existing.map_or(self.preferences.subscribe_qos, |sub| sub.qos),
+            history: existing.map_or(self.preferences.subscription_history, |sub| {
+                sub.history_limit != Some(0)
+            }),
             // The broker draft is committed by Save subscription.
             retention: ItemLimit::new(
                 retention,

@@ -583,6 +583,13 @@ pub fn tr(english: &'static str) -> &'static str {
         "The connection or message changed. Nothing was cleared." => {
             "De verbinding of het bericht is gewijzigd. Er is niets gewist."
         }
+        "Status bar refresh interval" => "Meetinterval voor berichtsnelheid",
+        "New subscriptions" => "Nieuwe abonnementen",
+        "Subscription QoS" => "QoS voor abonnementen",
+        "Only applies to new topic filters." => "Geldt alleen voor nieuwe topicfilters.",
+        "Remember earlier messages for new subscriptions." => {
+            "Bewaar eerdere berichten voor nieuwe abonnementen."
+        }
         _ => english,
     }
 }

@@ -34,6 +34,7 @@ pub struct Monitor {
     presented_range: Option<Range<u32>>,
     browser: Arc<Mutex<TopicBrowser>>,
     pub rate: u64,
+    pub(crate) rate_interval: Duration,
     rate_history: VecDeque<(Instant, u64)>,
     pub session: Option<Arc<MonitorSession>>,
     expansion: Expansion,
@@ -172,6 +173,7 @@ impl Monitor {
             presented_range: None,
             browser: Arc::new(Mutex::new(TopicBrowser::default())),
             rate: 0,
+            rate_interval: Duration::from_secs(1),
             rate_history: VecDeque::new(),
             session: None,
             expansion: Expansion::default(),
@@ -397,7 +399,7 @@ impl Monitor {
             return false;
         };
         let elapsed = now.duration_since(last);
-        if elapsed < Duration::from_secs(1) {
+        if elapsed < self.rate_interval {
             return false;
         }
         let rate = (received.saturating_sub(count) as f64 / elapsed.as_secs_f64()).round() as u64;
@@ -603,5 +605,8 @@ mod tests {
             [0]
         );
         assert!(!monitor.update_rate(12, start + Duration::from_secs(34)));
+        monitor.rate_interval = Duration::from_millis(500);
+        assert!(monitor.update_rate(15, start + Duration::from_millis(34500)));
+        assert_eq!(monitor.rate, 6);
     }
 }

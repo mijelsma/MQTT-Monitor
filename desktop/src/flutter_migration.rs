@@ -295,7 +295,22 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
             TopicPulse::Extended
         };
     }
-    if let Some(value) = number(plist, "settings.lastUsedQos") {
+    if let Some(value) = number(plist, "settings.rateIntervalMs") {
+        preferences.rate_interval_ms = value.clamp(500, 5000);
+    }
+    if let Some(value) = number(plist, "settings.defaultSubscribeQos") {
+        preferences.subscribe_qos = value.min(2) as u8;
+    }
+    if let Some(value) = boolean(plist, "settings.newSubscriptionHistoryEnabled") {
+        preferences.subscription_history = value;
+    }
+    if let Some(value) = number(plist, "settings.newSubscriptionHistoryRetention") {
+        preferences.subscription_retention =
+            value.clamp(1, mqtt_monitor::Subscription::MAX_HISTORY as u64) as usize;
+    }
+    if let Some(value) = number(plist, "settings.defaultPublishQos")
+        .or_else(|| number(plist, "settings.lastUsedQos"))
+    {
         preferences.default_publish_qos = value.min(2) as u8;
     }
     preferences.default_scope = match text(plist, "settings.defaultSearchScope") {
@@ -525,12 +540,20 @@ mod tests {
         let plist = serde_json::json!({
             "flutter.settings.themeMode":"light",
             "flutter.settings.language":"nl",
+            "flutter.settings.rateIntervalMs":2500,
+            "flutter.settings.defaultSubscribeQos":2,
+            "flutter.settings.newSubscriptionHistoryEnabled":false,
+            "flutter.settings.newSubscriptionHistoryRetention":75,
             "flutter.settings.jsonInlineArrayMaxItems": 4
         });
         let imported = convert(&plist).unwrap().unwrap();
         assert!(matches!(imported.appearance, Appearance::Light));
         assert_eq!(imported.language, crate::i18n::Language::Dutch);
         assert_eq!(imported.json_inline_array_max_items, 4);
+        assert_eq!(imported.rate_interval_ms, 2500);
+        assert_eq!(imported.subscribe_qos, 2);
+        assert!(!imported.subscription_history);
+        assert_eq!(imported.subscription_retention, 75);
         assert_eq!(imported.brokers.len(), 1);
     }
 

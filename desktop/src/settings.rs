@@ -113,7 +113,7 @@ impl SettingsSection {
             Self::Variables => "variables interpolation placeholders templates",
             Self::Shortcuts => "publish drafts shortcuts default qos",
             Self::Monitoring => {
-                "zoeken snelheid statusbalk metingen rate sample size search filtering status bar graph"
+                "update interval abonnement historie standaard qos subscription retention history zoeken snelheid statusbalk metingen rate sample size search filtering status bar graph"
             }
             Self::Interface => {
                 "language languages english nederlands dutch taal talen weergave thema donker licht systeem kleur opstarten verbinding animaties snelheid theme dark light system animation speed accent color colour graphite slate forest sand startup connect last disconnected default protocol"
@@ -1436,6 +1436,40 @@ impl Workspace {
             .child(
                 theme
                     .surface()
+                    .px_4()
+                    .py_3()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .items_center()
+                            .child(tr("Status bar refresh interval"))
+                            .child(theme.badge(
+                                format!("{} ms", self.preferences.rate_interval_ms),
+                                theme.accent,
+                            )),
+                    )
+                    .child(
+                        Slider::new(&self.rate_interval)
+                            .accessibility_label(tr("Status bar refresh interval"))
+                            .w_full(),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .text_color(theme.muted)
+                            .text_size(px(11.))
+                            .child("500 ms")
+                            .child("5 s"),
+                    ),
+            )
+            .child(
+                theme
+                    .surface()
                     .w_full()
                     .p_3()
                     .flex()
@@ -1477,6 +1511,45 @@ impl Workspace {
                             .child("2")
                             .child("50"),
                     ),
+            )
+            .child(section_title(theme, tr("New subscriptions")))
+            .child(
+                theme
+                    .surface()
+                    .child(setting_row(
+                        theme,
+                        tr("Subscription QoS"),
+                        tr("Only applies to new topic filters."),
+                        choice_group([0u8, 1, 2].map(|qos| {
+                            selection_button(
+                                ("subscription-default-qos", qos as usize),
+                                qos.to_string(),
+                                self.preferences.subscribe_qos == qos,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.preferences.subscribe_qos = qos;
+                                    view.save(cx);
+                                },
+                            ))
+                        })),
+                    ))
+                    .child(Self::toggle(
+                        theme,
+                        "subscription-default-history",
+                        tr("Keep history"),
+                        tr("Remember earlier messages for new subscriptions."),
+                        self.preferences.subscription_history,
+                        |prefs, checked| prefs.subscription_history = checked,
+                        cx,
+                    ))
+                    .when(self.preferences.subscription_history, |card| {
+                        card.child(self.subscription_retention.render(
+                            "subscription-retention",
+                            tr("Messages per topic"),
+                            theme,
+                        ))
+                    }),
             )
             .child(section_title(theme, tr("Search defaults")))
             .child(
