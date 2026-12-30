@@ -451,6 +451,7 @@ pub fn tr(english: &'static str) -> &'static str {
         "Search results" => "Zoekresultaten",
         "Search topic names and message previews" => "Zoeken in topics en berichtvoorbeelden",
         "Search…" => "Zoeken…",
+        "Search topics…" => "Topics zoeken…",
         "Security" => "Beveiliging",
         "Select a message" => "Selecteer een bericht",
         "Select a topic to see its payload and delivery details." => {

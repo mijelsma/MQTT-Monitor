@@ -661,7 +661,7 @@ impl Workspace {
             input.set_placeholder(tr("Search…"), window, cx)
         });
         self.traffic.search.update(cx, |input, cx| {
-            input.set_placeholder(tr("Search…"), window, cx)
+            input.set_placeholder(tr("Search topics…"), window, cx)
         });
         self.settings_search.update(cx, |input, cx| {
             input.set_placeholder(tr("Find settings"), window, cx);

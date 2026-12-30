@@ -4,7 +4,7 @@ use crate::{
     workspace_view::{empty, toolbar_action, window_drag_area},
 };
 use gpui_kit::{
-    Div, Rgba,
+    Div, Focusable, Rgba,
     assets::IconName as Glyph,
     canvas,
     component::{
@@ -197,20 +197,26 @@ impl Workspace {
                 TrafficView::Statistics => self.traffic_statistics(theme, window, cx),
             }
         };
+        let (filter_count, chips) = self.filter_chips(theme, cx);
         let tabs = div()
+            .debug_selector(|| "traffic-views".into())
+            .flex_shrink_0()
             .flex()
             .items_center()
             .gap_1()
-            .rounded(px(8.))
+            .rounded(px(10.))
+            .h(px(36.))
             .p(px(3.))
-            .bg(theme.background)
+            .bg(theme.input)
+            .border_1()
+            .border_color(theme.border)
             .children(TrafficView::ALL.map(|view| {
                 let active = s.view == view;
                 theme
                     .edit_target(("traffic-tab", view as usize), view.label())
                     .debug_selector(move || format!("traffic-tab-{}", view as usize))
-                    .px_2()
-                    .h(px(25.))
+                    .px(px(if compact { 9. } else { 13. }))
+                    .h(px(28.))
                     .selected(active)
                     .text_size(px(12.))
                     .font_weight(if active {
@@ -231,8 +237,119 @@ impl Workspace {
                         cx.notify();
                     }))
             }));
+        let focused = s.search.read(cx).focus_handle(cx).is_focused(window);
+        let filter_color = if s.filters_open || filter_count > 0 {
+            theme.accent
+        } else {
+            theme.secondary
+        };
+        let narrow = width < 565.;
+        let search = theme
+            .surface()
+            .id("traffic-search-group")
+            .debug_selector(|| "traffic-search-group".into())
+            .bg(theme.input)
+            .h(px(36.))
+            .rounded(px(10.))
+            .flex()
+            .items_center()
+            .min_w_0()
+            .p(px(3.))
+            .gap_1()
+            .when(narrow, |v| v.w_full())
+            .when(!narrow, |v| {
+                v.w(px((width * 0.46).clamp(280., 446.))).flex_shrink(1.)
+            })
+            .when(focused, |v| {
+                v.border_color(Hsla::from(theme.accent).opacity(0.7))
+            })
+            .child(
+                Input::new(&s.search)
+                    .small()
+                    .appearance(false)
+                    .focus_bordered(false)
+                    .cleanable(true)
+                    .prefix(
+                        theme
+                            .icon(
+                                IconName::Search,
+                                if focused { theme.accent } else { theme.muted },
+                            )
+                            .size(px(15.)),
+                    )
+                    .aria_label(t("Topic or MQTT filter", "Topic of MQTT-filter"))
+                    .when(
+                        width >= 800. && !focused && s.search.read(cx).value().is_empty(),
+                        |input| {
+                            input.suffix(
+                                div()
+                                    .px_1()
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .text_size(px(10.))
+                                    .text_color(theme.secondary)
+                                    .child(if cfg!(target_vendor = "apple") {
+                                        "⌘F"
+                                    } else {
+                                        "Ctrl+F"
+                                    }),
+                            )
+                        },
+                    )
+                    .flex_1()
+                    .min_w_0(),
+            )
+            .child(div().w(px(1.)).h(px(16.)).flex_shrink_0().bg(theme.border))
+            .child(
+                theme
+                    .edit_target("traffic-filters", "Filters")
+                    .debug_selector(|| "traffic-filters".into())
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .h(px(28.))
+                    .px_2()
+                    .flex_shrink_0()
+                    .text_color(filter_color)
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .selected(s.filters_open)
+                    .when(s.filters_open, |b| b.bg(theme.selected))
+                    .child(theme.icon(Glyph::ListFilter, filter_color).size(px(15.)))
+                    .child("Filters")
+                    .when(filter_count > 0, |b| {
+                        b.child(
+                            div()
+                                .rounded_full()
+                                .debug_selector(|| "traffic-filter-count".into())
+                                .min_w(px(17.))
+                                .h(px(17.))
+                                .line_height(px(17.))
+                                .text_center()
+                                .px_1()
+                                .bg(theme.accent_fill)
+                                .text_color(theme.on_accent)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(10.))
+                                .child(filter_count.to_string()),
+                        )
+                    })
+                    .tooltip(|w, cx| {
+                        Tooltip::new(t(
+                            "Topic, subscription, QoS and activity",
+                            "Topic, abonnement, QoS en activiteit",
+                        ))
+                        .build(w, cx)
+                    })
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        v.traffic.filters_open = !v.traffic.filters_open;
+                        cx.notify();
+                    })),
+            );
         let filters = div()
             .flex()
+            .when(narrow, |d| d.flex_col())
             .items_center()
             .gap_2()
             .px_3()
@@ -240,34 +357,8 @@ impl Workspace {
             .bg(theme.pane)
             .flex_shrink_0()
             .child(tabs)
-            .child(div().flex_1())
-            .when(!tiny, |d| {
-                d.child(
-                    div().flex_1().min_w_0().max_w(px(315.)).child(
-                        Input::new(&s.search)
-                            .small()
-                            .cleanable(true)
-                            .prefix(theme.icon(IconName::Search, theme.muted).size(px(14.)))
-                            .aria_label(t("Topic or MQTT filter", "Topic of MQTT-filter")),
-                    ),
-                )
-            })
-            .child(
-                Button::new("traffic-filters")
-                    .small()
-                    .outline()
-                    .icon(Glyph::ListFilter)
-                    .when(!tiny, |b| b.label("Filters"))
-                    .when(s.filters_open, |b| b.text_color(theme.accent))
-                    .tooltip(t(
-                        "Topic, subscription, QoS and activity",
-                        "Topic, abonnement, QoS en activiteit",
-                    ))
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.traffic.filters_open = !v.traffic.filters_open;
-                        cx.notify();
-                    })),
-            );
+            .when(!narrow, |d| d.child(div().flex_1()))
+            .child(search);
         let panel = s
             .selected
             .as_ref()
@@ -296,9 +387,8 @@ impl Workspace {
             .child(bar)
             .when(!tiny && !(s.filters_open && height<660. || s.history.compact_expanded && height<520.),|d|d.child(self.traffic_metrics(theme,width)))
             .child(filters)
-            .when(tiny,|d|d.child(div().bg(theme.pane).px_3().pb_2().child(Input::new(&s.search).small().cleanable(true))))
-            .when(s.filters_open,|d|d.child(self.filter_panel(theme,cx)))
-            .children(self.filter_chips(theme,cx))
+            .when(s.filters_open,|d|d.child(self.filter_panel(theme,narrow,window,cx)))
+            .children(chips)
             .when(s.data.truncated,|d|d.child(div().bg(theme.pane).px_4().pb_1().text_size(px(11.)).text_color(theme.amber)
                 .child(t("Partial history · Some samples are outside the retention or storage limit.","Onvolledige historie · Een deel valt buiten de bewaar- of opslaglimiet."))))
             .child(content)

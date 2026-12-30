@@ -143,7 +143,11 @@ impl Workspace {
         } else {
             current
         };
-        let cap = if field == Subscription { 160. } else { 90. };
+        let active = if field == Depth {
+            current != "4"
+        } else {
+            !current.is_empty()
+        };
         div()
             .flex()
             .flex_col()
@@ -162,7 +166,11 @@ impl Workspace {
                     .small()
                     .outline()
                     .w_full()
-                    .child(div().min_w_0().max_w(px(cap)).truncate().child(label))
+                    .h(px(30.))
+                    .rounded(px(8.))
+                    .bg(theme.input)
+                    .when(active, |b| b.bg(theme.selected).text_color(theme.accent))
+                    .child(div().flex_1().min_w_0().truncate().child(label))
                     .child(
                         theme
                             .icon(IconName::ChevronDown, theme.secondary)
@@ -188,7 +196,14 @@ impl Workspace {
             .into_any_element()
     }
 
-    pub(super) fn filter_panel(&self, theme: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn filter_panel(
+        &self,
+        theme: Palette,
+        narrow: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use gpui_kit::Focusable;
         let s = &self.traffic;
         let n = |i: usize| {
             s.inputs[i]
@@ -199,48 +214,75 @@ impl Workspace {
                 .ok()
         };
         let invalid = matches!((n(1),n(2)),(Some(min),Some(max)) if min>max);
+        let menus = [Subscription, Qos, Retained, Active, Top, Depth];
+        let inputs = [Exclude, Min, Max, Size];
+        let input_cols = if narrow { 2 } else { 4 };
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .bg(theme.pane)
-            .px_4()
+            .px_3()
             .pb_3()
             .gap_2()
-            .child(
-                div().flex().gap_2().children(
-                    [Subscription, Qos, Retained, Active, Top, Depth]
-                        .map(|field| self.filter_menu(field, theme, cx)),
-                ),
-            )
-            .child(
-                div().flex().gap_2().children(
-                    [Exclude, Min, Max, Size]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, f)| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1()
-                                .child(div().text_size(px(11.)).text_color(theme.secondary).child(
-                                    if i == 0 {
-                                        t("Exclude · e.g. $SYS/#", "Uitsluiten · bijv. $SYS/#")
-                                    } else {
-                                        f.label()
-                                    },
-                                ))
-                                .child(
-                                    Input::new(&s.inputs[i])
-                                        .aria_label(f.label())
-                                        .small()
-                                        .cleanable(true),
-                                )
-                        }),
-                ),
-            )
+            .children(menus.chunks(if narrow { 3 } else { 6 }).map(|row| {
+                div()
+                    .flex()
+                    .gap_2()
+                    .children(row.iter().map(|&field| self.filter_menu(field, theme, cx)))
+            }))
+            .children(inputs.chunks(input_cols).enumerate().map(|(row, fields)| {
+                div()
+                    .flex()
+                    .gap_2()
+                    .children(fields.iter().enumerate().map(|(column, &field)| {
+                        let i = row * input_cols + column;
+                        let label = if field == Exclude {
+                            t("Exclude · e.g. $SYS/#", "Uitsluiten · bijv. $SYS/#")
+                        } else {
+                            field.label()
+                        };
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme.secondary)
+                                    .truncate()
+                                    .child(label),
+                            )
+                            .child(
+                                theme
+                                    .surface()
+                                    .h(px(30.))
+                                    .rounded(px(8.))
+                                    .flex()
+                                    .items_center()
+                                    .bg(theme.input)
+                                    .when(!s.inputs[i].read(cx).value().is_empty(), |b| {
+                                        b.bg(theme.selected)
+                                    })
+                                    .when(
+                                        s.inputs[i].read(cx).focus_handle(cx).is_focused(window),
+                                        |b| b.border_color(Hsla::from(theme.accent).opacity(0.7)),
+                                    )
+                                    .child(
+                                        Input::new(&s.inputs[i])
+                                            .aria_label(field.label())
+                                            .small()
+                                            .appearance(false)
+                                            .focus_bordered(false)
+                                            .flex_1()
+                                            .min_w_0()
+                                            .cleanable(true),
+                                    ),
+                            )
+                    }))
+            }))
             .when(invalid, |row| {
                 row.child(div().text_color(theme.error).child(t(
                     "Minimum rate exceeds maximum.",
@@ -249,7 +291,11 @@ impl Workspace {
             })
     }
 
-    pub(super) fn filter_chips(&self, theme: Palette, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn filter_chips(
+        &self,
+        theme: Palette,
+        cx: &mut Context<Self>,
+    ) -> (usize, Option<Div>) {
         let s = &self.traffic;
         let f = &s.filter;
         let mut chips = Vec::new();
@@ -318,8 +364,9 @@ impl Workspace {
             }
         }
         if chips.is_empty() && filters.is_empty() {
-            return None;
+            return (0, None);
         }
+        let count = filters.iter().filter(|(field, _)| *field != Search).count();
         let clear = !filters.is_empty() || s.focus.is_some();
         for (field, value) in filters {
             let label = if field == Search {
@@ -345,43 +392,118 @@ impl Workspace {
                     .on_click(cx.listener(move |v, _, w, cx| v.apply_filter(field, "", w, cx))),
             );
         }
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .flex_shrink_0()
-                .gap_1()
-                .px_3()
-                .pb_2()
-                .bg(theme.pane)
-                .child(
-                    div()
-                        .id("traffic-chips")
-                        .min_w_0()
-                        .flex_1()
-                        .flex()
-                        .gap_1()
-                        .overflow_x_scroll()
-                        .children(chips),
-                )
-                .when(clear, |d| {
-                    d.child(
-                        Button::new("clear-traffic")
-                            .small()
-                            .ghost()
-                            .label(t("Clear all", "Alles wissen"))
-                            .on_click(cx.listener(|v, _, w, cx| {
-                                v.traffic.filter = Default::default();
-                                v.traffic.depth = 4;
-                                for input in
-                                    std::iter::once(&v.traffic.search).chain(&v.traffic.inputs)
-                                {
-                                    input.update(cx, |f, cx| f.set_value("", w, cx));
-                                }
-                                v.traffic_focus(None, cx);
-                            })),
+        (
+            count,
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .px_3()
+                    .pb_2()
+                    .bg(theme.pane)
+                    .child(
+                        div()
+                            .id("traffic-chips")
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .gap_1()
+                            .overflow_x_scroll()
+                            .children(chips),
                     )
-                }),
+                    .when(clear, |d| {
+                        d.child(
+                            Button::new("clear-traffic")
+                                .small()
+                                .ghost()
+                                .debug_selector(|| "traffic-clear-all".into())
+                                .text_size(px(12.))
+                                .text_color(theme.secondary)
+                                .label(t("Clear all", "Alles wissen"))
+                                .on_click(cx.listener(|v, _, w, cx| {
+                                    v.traffic.filter = Default::default();
+                                    v.traffic.depth = 4;
+                                    for input in
+                                        std::iter::once(&v.traffic.search).chain(&v.traffic.inputs)
+                                    {
+                                        input.update(cx, |f, cx| f.set_value("", w, cx));
+                                    }
+                                    v.traffic_focus(None, cx);
+                                })),
+                        )
+                    }),
+            ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preferences::{Preferences, StartupConnection};
+    use gpui_kit::{TestAppContext, base::Root, size};
+
+    #[gpui_kit::test]
+    fn search_and_filters_share_the_toolbar_and_clear_together(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let mut v = Workspace::from_preferences(
+                    window,
+                    cx,
+                    None,
+                    Preferences {
+                        animations: false,
+                        check_updates: false,
+                        startup_connection: StartupConnection::Disconnected,
+                        ..Default::default()
+                    },
+                    None,
+                );
+                v.page = Page::Traffic;
+                v
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        for width in [375., 620., 1200.] {
+            cx.simulate_resize(size(px(width), px(810.)));
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let views = cx.debug_bounds("traffic-views").unwrap();
+            let search = cx.debug_bounds("traffic-search-group").unwrap();
+            let filters = cx.debug_bounds("traffic-filters").unwrap();
+            assert_eq!(search.size.height, views.size.height);
+            assert!(search.right() <= px(width) && search.contains(&filters.center()));
+            assert!(search.left() >= views.right() || search.top() >= views.bottom());
+        }
+        let filters = cx.debug_bounds("traffic-filters").unwrap();
+        cx.simulate_click(filters.center(), Default::default());
+        cx.update(|w, cx| {
+            workspace.update(cx, |v, cx| {
+                assert!(v.traffic.filters_open);
+                v.find(w, cx);
+            })
+        });
+        cx.simulate_input("site/+/status");
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("traffic-filter-count").is_none());
+        cx.update(|w, cx| {
+            workspace.update(cx, |v, cx| {
+                assert_eq!(v.traffic.search.read(cx).value().as_ref(), "site/+/status");
+                v.apply_filter(Qos, "1", w, cx);
+            })
+        });
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("traffic-filter-count").is_some());
+        let clear = cx.debug_bounds("traffic-clear-all").unwrap();
+        cx.simulate_click(clear.center(), Default::default());
+        workspace.read_with(cx, |v, cx| {
+            assert!(v.traffic.search.read(cx).value().is_empty());
+            assert!(v.traffic.filter.qos.is_none());
+        });
     }
 }

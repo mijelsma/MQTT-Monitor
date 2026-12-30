@@ -159,7 +159,7 @@ impl Traffic {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search…")));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search topics…")));
         let inputs = std::array::from_fn(|i| {
             cx.new(|cx| {
                 let mut field = InputState::new(window, cx);
