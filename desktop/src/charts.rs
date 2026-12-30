@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::{
     IconName, Sizable,
-    button::{Button, ButtonVariants},
+    button::Button,
     menu::{DropdownMenu, PopupMenuItem},
     plot::{
         Curve, Grid,
@@ -20,7 +20,9 @@ use crate::preferences::{ChartSource, ChartStyle, ChartWindow};
 use crate::settings::SettingsSection;
 use crate::theme::Palette;
 use crate::workspace::{Page, Workspace};
-use crate::workspace_view::{empty, toolbar_action, window_drag_area, window_toolbar};
+use crate::workspace_view::{
+    TOOLBAR_CONTROL_HEIGHT, empty, toolbar_action, window_drag_area, window_toolbar,
+};
 
 #[derive(Default)]
 pub struct Dashboard {
@@ -235,27 +237,29 @@ impl Workspace {
             .child(
                 window_toolbar("dashboard-toolbar", theme)
                     .gap_2()
-                    .child(
-                        Button::new("dashboard-back")
-                            .ghost()
-                            .icon(IconName::ArrowLeft)
-                            .text_color(theme.accent)
-                            .tooltip(tr("Back to Monitor"))
-                            .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx))),
+                    .content(
+                        toolbar_action(
+                            "dashboard-back",
+                            IconName::ArrowLeft,
+                            tr("Back to Monitor"),
+                        )
+                        .text_color(theme.accent)
+                        .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx))),
                     )
                     .content(window_drag_area("dashboard-window-drag").flex_1())
                     .when(!Self::single_pane(window), |bar| {
                         bar.content(
                             theme
                                 .surface()
-                                .h(px(36.0))
+                                .h(px(TOOLBAR_CONTROL_HEIGHT))
+                                .rounded(px(8.0))
                                 .px_2()
                                 .flex()
                                 .items_center()
                                 .gap_1()
                                 .child(
                                     div()
-                                        .size(px(19.0))
+                                        .size(px(22.0))
                                         .rounded(px(5.0))
                                         .bg(Hsla::from(theme.accent).opacity(0.17))
                                         .flex()
@@ -264,7 +268,7 @@ impl Workspace {
                                         .child(
                                             theme
                                                 .icon(IconName::ChartPie, theme.accent)
-                                                .size(px(12.0)),
+                                                .size(px(15.0)),
                                         ),
                                 )
                                 .child(
@@ -280,6 +284,8 @@ impl Workspace {
                     .content(
                         Button::new("dashboard-window")
                             .small()
+                            .h(px(TOOLBAR_CONTROL_HEIGHT))
+                            .rounded(px(8.0))
                             .outline()
                             .icon(IconName::ChevronDown)
                             .label(duration.label())
@@ -302,9 +308,11 @@ impl Workspace {
                             }),
                     )
                     .when(!charts.is_empty(), |bar| {
-                        bar.child(
+                        bar.content(
                             Button::new("dashboard-pause")
                                 .small()
+                                .h(px(TOOLBAR_CONTROL_HEIGHT))
+                                .rounded(px(8.0))
                                 .outline()
                                 .label(if self.dashboard.paused {
                                     tr("Resume")
@@ -316,26 +324,18 @@ impl Workspace {
                                     cx.notify();
                                 })),
                         )
-                        .child(
-                            toolbar_action(
-                                theme,
-                                "dashboard-add",
-                                IconName::Plus,
-                                tr("Add chart"),
-                                cx,
-                            )
-                            .on_click(cx.listener(
-                                |view, _, window, cx| view.edit_chart(None, None, window, cx),
-                            )),
+                        .content(
+                            toolbar_action("dashboard-add", IconName::Plus, tr("Add chart"))
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    view.edit_chart(None, None, window, cx)
+                                })),
                         )
                     })
-                    .child(
+                    .content(
                         toolbar_action(
-                            theme,
                             "dashboard-settings",
                             IconName::Settings2,
                             tr("Dashboard settings"),
-                            cx,
                         )
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.section = SettingsSection::Dashboard;

@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use gpui_kit::component::{
     Icon, IconName, Sizable, TitleBar, WindowExt,
-    button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
+    button::{Button, ButtonVariant, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     input::Input,
     menu::{DropdownMenu, PopupMenu, PopupMenuItem},
@@ -31,6 +31,7 @@ use crate::workspace::{Page, Workspace};
 use crate::{FindTopics, GoBack, OpenSettings};
 
 const MONITOR_TOOLBAR_HEIGHT: f32 = 56.0;
+pub(crate) const TOOLBAR_CONTROL_HEIGHT: f32 = if cfg!(target_os = "ios") { 44.0 } else { 36.0 };
 const COMPACT_NAV_HEIGHT: f32 = 48.0;
 const TITLE_BAR_HEIGHT: f32 = 28.0;
 const STATUS_HEIGHT: f32 = 29.0;
@@ -439,7 +440,7 @@ impl Workspace {
         let connected_color = connection_color(theme, self.monitor.connection());
         let search = theme
             .surface()
-            .h(px(if cfg!(target_os = "ios") { 40.0 } else { 34.0 }))
+            .h(px(TOOLBAR_CONTROL_HEIGHT))
             .rounded(px(8.0))
             .bg(theme.input)
             .when(search_focused, |search| {
@@ -533,7 +534,7 @@ impl Workspace {
                     Button::new("switch-pane")
                         .debug_selector(|| "mqtt-switch-pane".into())
                         .outline()
-                        .h(px(40.0))
+                        .h(px(TOOLBAR_CONTROL_HEIGHT))
                         .flex_1()
                         .label(if inspecting {
                             "‹ Topics"
@@ -562,12 +563,14 @@ impl Workspace {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .h(px(34.0))
+                    .h(px(TOOLBAR_CONTROL_HEIGHT))
                     .rounded(px(8.0))
                     .child(
                         Button::new("broker-selector")
                             .small()
                             .ghost()
+                            .h(px(TOOLBAR_CONTROL_HEIGHT - 2.0))
+                            .rounded(px(7.0))
                             .child(
                                 div()
                                     .flex()
@@ -718,9 +721,8 @@ impl Workspace {
                             }),
                     ),
             )
-            .child(
+            .content(
                 toolbar_action(
-                    theme,
                     "connection",
                     if active {
                         MonitorIcon::Disconnect
@@ -732,7 +734,6 @@ impl Workspace {
                     } else {
                         tr("Connect broker")
                     },
-                    cx,
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
                     if view.monitor.active() {
@@ -742,16 +743,16 @@ impl Workspace {
                     }
                 })),
             )
-            .child(
-                toolbar_action(theme, "dashboard", MonitorIcon::Dashboard, "Dashboard", cx)
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        view.navigate(Page::Dashboard, window, cx)
-                    })),
+            .content(
+                toolbar_action("dashboard", MonitorIcon::Dashboard, "Dashboard").on_click(
+                    cx.listener(|view, _, window, cx| view.navigate(Page::Dashboard, window, cx)),
+                ),
             )
             .when(available, |bar| {
-                bar.child(
+                bar.content(
                     Button::new("update-available")
                         .small()
+                        .h(px(TOOLBAR_CONTROL_HEIGHT))
                         .primary()
                         .rounded(px(7.))
                         .label(if width < 820. {
@@ -770,13 +771,10 @@ impl Workspace {
                         })),
                 )
             })
-            .child(
-                toolbar_action(theme, "settings", IconName::Settings2, tr("Settings"), cx)
-                    .on_click(
-                        cx.listener(|view, _, window, cx| {
-                            view.navigate(Page::Settings, window, cx)
-                        }),
-                    ),
+            .content(
+                toolbar_action("settings", IconName::Settings2, tr("Settings")).on_click(
+                    cx.listener(|view, _, window, cx| view.navigate(Page::Settings, window, cx)),
+                ),
             )
             .into_any_element();
         if let Some(row) = navigation {
@@ -1037,27 +1035,21 @@ fn status_pill(text: impl Into<SharedString>, color: gpui_kit::Rgba, dot: bool) 
     .child(text.into())
 }
 
-pub fn toolbar_action(
-    theme: Palette,
+// Toolbar::child overrides the icon size. Use this button as toolbar content
+// to keep the 18 pt icon independent of the larger click and hover area.
+pub(crate) fn toolbar_action(
     id: impl Into<gpui_kit::ElementId>,
     icon: impl Into<Icon>,
     label: &'static str,
-    cx: &gpui_kit::App,
 ) -> Button {
     Button::new(id)
-        .size(px(if cfg!(target_os = "ios") { 44.0 } else { 32.0 }))
-        .w(px(if cfg!(target_os = "ios") { 44.0 } else { 34.0 }))
-        .rounded(px(7.0))
+        .ghost()
+        .with_size(px(24.0))
+        .size(px(TOOLBAR_CONTROL_HEIGHT))
+        .rounded(px(8.0))
         .flex_shrink_0()
         .icon(icon)
         .tooltip(label)
-        .custom(
-            ButtonCustomVariant::new(cx)
-                .color(theme.surface.into())
-                .foreground(theme.secondary.into())
-                .hover(theme.control.into())
-                .active(theme.selected.into()),
-        )
 }
 
 pub fn empty(

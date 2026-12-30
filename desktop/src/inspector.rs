@@ -1530,7 +1530,7 @@ impl Workspace {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(16.))
                             .id("copy-topic-leaf")
-                            .when(copied == Some(offset), |d| d.text_color(theme.success))
+                            .when(copied == Some(offset), |d| d.text_color(theme.accent))
                             .on_click(cx.listener(
                                 move |view, event: &gpui_kit::ClickEvent, window, cx| {
                                     if leaf.contains('/') || !level_click(event, window, cx) {
@@ -1562,18 +1562,11 @@ impl Workspace {
                 let mut start = 0;
                 for level in topic.split('/') {
                     let end = start + level.len();
-                    if !level.is_empty() && (hovered == Some(start) || copied == Some(start)) {
-                        let color = if copied == Some(start) {
-                            theme.success
-                        } else {
-                            theme.accent
-                        };
+                    if !level.is_empty() && hovered.or(copied) == Some(start) {
                         marks.push((
                             start..end,
                             gpui_kit::HighlightStyle {
-                                color: Some(color.into()),
-                                background_color: (hovered == Some(start))
-                                    .then(|| theme.selected.into()),
+                                color: Some(theme.accent.into()),
                                 ..Default::default()
                             },
                         ));
