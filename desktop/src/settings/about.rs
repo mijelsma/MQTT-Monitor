@@ -33,33 +33,7 @@ impl Workspace {
             .flex_col()
             .items_center()
             .gap_1()
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w_full()
-                    .h(px(116.))
-                    .overflow_hidden()
-                    .child(
-                        gpui_kit::svg()
-                            .data(include_bytes!("topics.svg"))
-                            .w(px(600.))
-                            .h(px(116.))
-                            .flex_shrink_0()
-                            .text_color(theme.accent),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(gpui_kit::img("monitor-app.png").size(px(84.))),
-                    ),
-            )
+            .child(gpui_kit::img("monitor-app.png").size(px(84.)).my_4())
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
