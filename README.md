@@ -5,109 +5,115 @@
 <h1 align="center">MQTT Monitor</h1>
 
 <p align="center">
-  A native MQTT client for macOS and Windows.<br>
-  Explore live topics, compare messages and follow device logs in one window.
+  A desktop MQTT client for macOS and Windows, written in Rust.<br>
+  Browse topics, compare messages and follow device logs as they arrive.
 </p>
 
 <p align="center">
   <a href="https://github.com/mijelsma/MQTT-Monitor/releases/latest"><strong>Download MQTT Monitor</strong></a>
-  &nbsp; · &nbsp; <a href="#updating-from-1x">Upgrade from 1.x</a>
-  &nbsp; · &nbsp; <a href="docs/inspector.md">Inspector guide</a>
-  &nbsp; · &nbsp; <a href="https://github.com/mijelsma/MQTT-Monitor/issues">Issues</a>
+  &nbsp; · &nbsp; <a href="#getting-started">Getting started</a>
+  &nbsp; · &nbsp; <a href="#updating-from-1x">Upgrading from 1.x</a>
+  &nbsp; · &nbsp; <a href="https://github.com/mijelsma/MQTT-Monitor/issues">Report a bug</a>
 </p>
 
-![MQTT Monitor in dark Graphite with a yellow accent, showing the Studio topic tree and the JSON payload for studio/air/climate](docs/images/monitor.png)
+![MQTT Monitor in dark mode. The topic tree on the left shows live activity. The selected climate sensor’s JSON reading is open on the right.](docs/images/monitor.png)
 
-## Install MQTT Monitor 2
+## Getting started
 
-Choose your package under **Assets** on the [latest GitHub release](https://github.com/mijelsma/MQTT-Monitor/releases/latest).
+Download the [latest release](https://github.com/mijelsma/MQTT-Monitor/releases/latest) for your computer.
 
-| Platform | Package |
+| Platform | Installation |
 | --- | --- |
 | macOS 15 or later · Apple silicon and Intel | Open the universal `.dmg` and drag **MQTT Monitor** to Applications. |
-| Windows 10 or 11 · x64 | Run the installer ending in `-windows-setup.exe` for your user account. |
+| Windows 10 or 11 · x64 | Run the installer ending in `-windows-setup.exe`. |
 
-[Linux downloads for v1.1.1](https://github.com/mijelsma/MQTT-Monitor/releases/tag/v1.1.1) · [Build the iPadOS preview](docs/development.md#ipados-preview)
+[Linux downloads for v1.1.1](https://github.com/mijelsma/MQTT-Monitor/releases/tag/v1.1.1) · [iPadOS preview](docs/development.md#ipados-preview)
 
-## Connect to a broker
+1. Open **Settings → Brokers → Add broker**. Give the connection a name, enter the host and port, then add credentials or TLS certificates if needed.
+2. Under **Subscriptions**, keep `#` to see everything your account can read, or use a filter like `studio/#`. You can set the QoS and history limit for each filter.
+3. Save the broker and click **Connect**. Pick a topic in the tree to see its latest message.
 
-1. Open **Settings → Brokers → Add broker**. Enter the host and port, then configure credentials or TLS if needed.
-2. In **Subscriptions**, edit the default `#` filter to narrow the feed to a branch such as `studio/#`. Set the QoS and history limit for that filter.
-3. Save the profile, connect and select a topic. Search by topic or payload to find a particular device.
+You can keep several brokers connected and switch between them from the toolbar. MQTT Monitor supports MQTT 3.1.1 and MQTT 5, including TLS with a custom CA or client certificate.
 
-Keep several brokers connected and group them by site or project. Each profile supports MQTT 3.1.1 or MQTT 5, custom certificate authorities and client certificates.
+## Explore topics
 
-## Why did the fan slow down?
+Press **⌘F** on Mac or **Ctrl+F** on Windows to search topic names. If you only know a serial number that appears inside a message, choose **Topic + message** to search the latest message previews too.
 
-The examples below follow a studio air sensor. Its readings arrive on `studio/air/climate`, the gateway sends logs on another topic and the fan changes speed automatically.
+Need a device ID? Hover over the part of the topic you want and click to copy it. Drag to select a longer section, or use the copy button for the full path.
 
-### Compare consecutive readings
+JSON can be indented or compact. You can also keep short arrays on one line. For binary messages, **Bytes** shows the offset, hex values and ASCII side by side.
 
-Open **History** and click a message. MQTT Monitor compares it with the previous reading, so you can see which fields changed when the fan slowed down. In this example, CO₂ fell from 549 to 523 ppm and the speed went from 3 to 2. Step through the list with the comparison open. Choose **Split** for two columns or **Diff** for inline changes. Pin a reading to compare several messages against it.
+<details>
+<summary>See the byte viewer</summary>
 
-![History showing a side-by-side comparison of two climate readings](docs/images/history.png)
+![A message displayed as rows of 16 bytes with hexadecimal offsets and an ASCII column](docs/images/bytes.png)
 
-**Settings → Inspector → Open topic history** keeps up to 5,000 messages by default while you inspect a topic. This lets you follow one busy device without increasing the history limit for every sensor.
+</details>
 
-### Follow the gateway log
+## See what changed
 
-Select `studio/gateway/logs` and open **Terminal**. ANSI colors from ESPHome and other devices carry through. Scroll up to pause the live view or choose **Latest** to catch up.
+Why did the fan speed up? Click a reading in **History** to compare it with the previous one. Here the CO₂ level rose from 783 to 826 ppm as the fan switched from speed 2 to 3.
 
-![Color-coded device logs in the terminal with a separate command topic](docs/images/terminal.png)
+![History in light mode with an orange accent. The split view highlights the changed CO₂ reading and fan speed.](docs/images/history.png)
 
-To ask the gateway for its status, set **Send to** to `studio/gateway/command`, type `status` and press **Enter**. The terminal publishes the text over MQTT and keeps listening on the log topic.
+Step through the list with the comparison open. Choose **Split** for two columns or **Diff** for inline changes. Pin a message to compare several readings against the same one.
 
-### Watch the sensors together
+The topic you’re viewing keeps up to 5,000 messages by default. Adjust **Settings → Inspector → Open topic history** without changing the limits for other topics.
 
-Add numeric topics or individual JSON fields to the **Dashboard**. Plot fan speed next to CO₂, temperature and power. Set the units, choose lines or bars and pause the charts to inspect a change.
+## Follow device logs and send commands
 
-![A dashboard of Studio sensors including temperature, humidity and power](docs/images/dashboard.png)
+If an ESPHome device or your own firmware publishes logs over MQTT, select its log topic and open **Terminal**. ANSI colors are preserved. Scroll up to read an earlier line, then click **Latest** to follow the live output again.
 
-## Everyday controls
+![Terminal in dark mode with an orange accent. The gateway log stays visible while a status request is ready to send.](docs/images/terminal.png)
 
-| To | In MQTT Monitor |
-| --- | --- |
-| Copy a device ID | Hover over a level in the topic path to highlight it, then click once. Drag to select a custom range. |
-| Inspect binary data | Choose **Bytes** for hexadecimal offsets, byte values and ASCII. |
-| Clear a retained message | Click **Retained ×** and confirm. This clears the broker’s stored value for that topic and preserves local history. |
-| Reuse a command | Save a publish shortcut such as `${room}/lighting/desk/set`. Define `room` once or override it per broker. |
-| Format incoming data | Choose whether to prettify JSON, keep short arrays inline and wrap terminal lines under **Settings → Inspector**. |
-| Personalize the app | Choose a theme, accent color and language under **Settings → Appearance**. English and Dutch are available. |
+You can send commands without leaving the log. Here, **Send to** is set to `studio/gateway/command`. Pressing **Enter** publishes `status` there while the terminal keeps listening to `studio/gateway/logs`.
 
-The [inspector guide](docs/inspector.md) covers selection, JSON formatting, comparisons, terminal controls and buffer limits.
+[More about the inspector, terminal and history limits](docs/inspector.md)
+
+## Publish a message
+
+Open **Publish** and enter a topic, or choose **Use topic in Publish** on a message. Write plain text or JSON, select QoS 0, 1 or 2 and choose whether the broker should retain it. The JSON editor checks the payload before sending.
+
+- **Shortcuts** save a message for reuse. Click the star to save a command you send often.
+- **Variables** work in topics and payloads. A shortcut like `${room}/lighting/desk/set` can use a different `room` for each broker.
+- **Retained ×** clears a stored message after confirmation by publishing an empty retained payload to the same topic. Local history stays available.
+
+## Plot sensor readings
+
+Choose **Add to Dashboard** on a numeric message or pick a field from a JSON payload. Give the chart a unit, choose a line or bar chart and adjust the time window. Pause the dashboard to inspect a particular moment across all charts.
+
+![A light dashboard showing temperature, CO₂, fan speed and power readings from the Studio broker](docs/images/dashboard.png)
+
+Under **Settings → Appearance**, choose light or dark mode, pick an accent color and switch between English and Dutch.
 
 ## Updating from 1.x
 
-On a supported Mac or Windows PC running **v1.1.1** with GitHub updates enabled, check for updates inside the app. You can install v2 from there.
+If you use **v1.1.1** on macOS or Windows with GitHub updates enabled, check for updates in the app to install MQTT Monitor 2.
 
-On first launch, if no v2 settings exist, MQTT Monitor automatically imports compatible broker profiles, subscriptions, shortcuts, variables, charts and preferences from v1. Your original files stay in place. Keep TLS certificates at their existing paths. Custom dashboard layouts and some styling do not transfer.
+On a fresh v2 setup, MQTT Monitor automatically imports compatible broker profiles, subscriptions, shortcuts, variables, charts and preferences. Your v1 files stay in place. Keep TLS certificates at their existing paths. Custom dashboard layouts and some styling don’t carry over.
 
-When a broker first needs its password, MQTT Monitor retrieves it from the previous credential store and saves it in the new settings file. macOS may ask for Keychain access. If the password is unavailable, enter it once in the broker editor.
+When a broker first needs its password, MQTT Monitor reads it from the previous credential store and saves it locally. macOS may ask for Keychain access. If the password is unavailable, enter it once in the broker editor.
 
-In v2, open **Settings → About** to check for updates, install a verified release or opt into betas.
+For future updates, open **Settings → About**. You can check for updates, install a verified release or opt into betas.
 
 ## Settings and privacy
 
-MQTT Monitor has no analytics or automatic crash reporting. It connects to your configured brokers and checks GitHub Releases for updates by default. You can disable automatic checks under **Settings → About**.
+Use **Settings → Advanced → Export settings** to move your setup to another computer. The export includes usernames, subscriptions, charts, shortcuts and variables. Broker passwords and paths to certificates and private keys stay local. Check variables and saved payloads for sensitive values before sharing the file.
 
-**Broker passwords are stored in plain text in `settings.json`.** Keep this file and its backups private. The file may also contain topics, variables and saved messages.
+**Import settings** closes active connections and replaces your preferences. Existing broker profiles keep their local passwords and TLS paths when the connection details match. If two brokers share a name but have different connection details, rename one before importing.
 
-| Platform | Settings file |
+**The local `settings.json` contains broker passwords in plain text.** Keep this file and its backups private.
+
+| Platform | Local settings file |
 | --- | --- |
 | macOS | `~/Library/Application Support/MQTT Monitor/settings.json` |
 | Windows | `%APPDATA%\MQTT Monitor\settings.json` |
 
-Find your exact path under **Settings → Advanced → Storage**.
-
-### Move settings to another computer
-
-Open **Settings → Advanced → Export settings**. On the other computer, choose **Import settings** in the same panel. Broker usernames are included. Passwords and local TLS paths stay on the original computer. Enter passwords and select certificate files on the new computer. It includes variables and publish shortcuts. Check them for sensitive values before sharing the file.
-
-Import replaces app preferences and closes active connections. Profiles with the same name and matching connection details keep their local passwords and TLS paths. If the connection details differ, rename one of the profiles before importing.
+MQTT Monitor has no analytics or automatic crash reporting. It checks GitHub Releases for updates by default. You can turn off those checks in **Settings → About**.
 
 ## Building from source
 
-MQTT Monitor 2 is written in Rust. With [Rust 1.100 or later](https://rustup.rs/) and the [native build tools](docs/development.md#desktop) installed, run this from the repository root.
+Install [Rust 1.100 or later](https://rustup.rs/) and the [native build tools](docs/development.md#desktop), then run this from the repository root.
 
 ```sh
 cargo run --locked --manifest-path desktop/Cargo.toml
@@ -115,7 +121,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 
 [Development guide](docs/development.md) · [Tests](docs/development.md#tests) · [Release and signing checks](scripts/RELEASING.md)
 
-**Found a bug?** [Open an issue](https://github.com/mijelsma/MQTT-Monitor/issues) with your OS, app version and steps to reproduce it. Click the version in **Settings → About** to copy your build details. Remove private topics, payloads and credentials from screenshots and logs.
+If you [report a bug](https://github.com/mijelsma/MQTT-Monitor/issues), include the steps to reproduce it. Click the version in **Settings → About** to copy your build details. Remove private topics, payloads and credentials from screenshots and logs.
 
 ---
 
