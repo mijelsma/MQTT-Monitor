@@ -344,13 +344,10 @@ impl Workspace {
             cx.spawn(async move |entity, cx| {
                 executor.timer(Duration::from_millis(100)).await;
                 for (index, broker) in startup_profiles {
-                    let password_ref = broker.password_ref.clone();
-                    let password = executor
+                    let (broker, password) = executor
                         .spawn(async move {
-                            password_ref
-                                .as_deref()
-                                .map(crate::credentials::read)
-                                .transpose()
+                            let password = broker.saved_password();
+                            (broker, password)
                         })
                         .await;
                     let _ = entity.update(cx, |view, cx| {
@@ -494,11 +491,7 @@ impl Workspace {
         let Some(broker) = self.preferences.brokers.get(index).cloned() else {
             return;
         };
-        let password = broker
-            .password_ref
-            .as_deref()
-            .map(crate::credentials::read)
-            .transpose();
+        let password = broker.saved_password();
         self.connect_broker_ready(index, broker, password, cx);
     }
 
@@ -510,7 +503,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.preferences.brokers.get(index).is_none_or(|current| {
-            current.password_ref != broker.password_ref
+            current.password != broker.password
+                || current.password_ref != broker.password_ref
                 || current.connection(None) != broker.connection(None)
         }) {
             return;

@@ -1720,7 +1720,7 @@ impl Workspace {
                         theme.surface().p_4().flex().flex_col().gap_3()
                             .child(
                                 div().text_color(theme.secondary).child(
-                                    tr("Import broker profiles, charts, global shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place."),
+                                    tr("Import broker profiles, charts, shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place."),
                                 ),
                             )
                             .child(

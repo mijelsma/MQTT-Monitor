@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#[cfg(not(target_os = "ios"))]
 use crate::i18n::tr;
 // GPUI's derive macros refer to `gpui` even when consumed through the Kit facade.
 extern crate gpui_kit as gpui;

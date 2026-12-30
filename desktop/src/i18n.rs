@@ -248,8 +248,8 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "How multiple search words are combined." => "Hoe de app meerdere zoekwoorden combineert.",
         "Identical payloads" => "Identieke inhoud",
-        "Import broker profiles, charts, global shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place." => {
-            "Importeer brokerprofielen, grafieken, algemene snelkoppelingen en variabelen uit Flutter. De huidige instellingen en verbindingen blijven behouden."
+        "Import broker profiles, charts, shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place." => {
+            "Importeer brokerprofielen, grafieken, snelkoppelingen en variabelen uit Flutter. De huidige instellingen en verbindingen blijven behouden."
         }
         "Import from Flutter" => "Importeren uit Flutter",
         "Imported compatible settings from Flutter." => {
@@ -619,6 +619,14 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "Include beta releases" => "Ook bètaversies",
         "Also look for preview versions." => "Zoek ook naar testversies.",
+        "System vault" => "Systeemkluis",
+        "Password storage" => "Wachtwoordopslag",
+        "Leave blank to keep the saved password." => {
+            "Laat leeg om het bewaarde wachtwoord te behouden."
+        }
+        "Anyone who can read settings.json or its backups can see this password." => {
+            "Iedereen die settings.json of een back-up kan lezen, kan dit wachtwoord zien."
+        }
         _ => english,
     }
 }

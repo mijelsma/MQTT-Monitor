@@ -12,6 +12,16 @@ use mqtt_monitor::{
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
+/// Only present after opting in to readable settings.json storage.
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct FilePassword(pub String);
+impl std::fmt::Debug for FilePassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Broker {
@@ -24,7 +34,10 @@ pub struct Broker {
     pub client_id: Option<String>,
     pub random_client_id_suffix: bool,
     pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub password_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password: Option<FilePassword>,
     pub tls: bool,
     pub verify_server: bool,
     pub root_ca: Option<PathBuf>,
@@ -87,6 +100,7 @@ impl Default for Broker {
             random_client_id_suffix: true,
             username: None,
             password_ref: None,
+            password: None,
             tls: false,
             verify_server: true,
             root_ca: None,
@@ -114,6 +128,15 @@ impl Broker {
             },
             std::borrow::Cow::Borrowed,
         )
+    }
+
+    pub fn saved_password(&self) -> Result<Option<String>> {
+        match (&self.password, &self.password_ref) {
+            (Some(value), None) => Ok(Some(value.0.clone())),
+            (None, Some(reference)) => crate::credentials::read(reference).map(Some),
+            (None, None) => Ok(None),
+            (Some(_), Some(_)) => anyhow::bail!("Ambiguous broker password storage"),
+        }
     }
 
     pub fn connection(&self, password: Option<String>) -> BrokerConnection {
@@ -548,6 +571,11 @@ impl Preferences {
 pub struct PreferenceStore(PathBuf);
 
 impl PreferenceStore {
+    #[cfg(test)]
+    pub(crate) fn for_test(path: PathBuf) -> Self {
+        Self(path)
+    }
+
     pub fn open() -> Result<Self> {
         // Release settings belong to the user, independent of the UI toolkit.
         // Keep development builds separate so they cannot overwrite a live profile.

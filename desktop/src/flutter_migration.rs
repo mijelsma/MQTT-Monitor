@@ -225,6 +225,7 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
             username: string_field(profile, "username").map(str::to_owned),
+            password: None,
             password_ref: string_field(profile, "passwordReference")
                 .filter(|reference| !reference.is_empty())
                 .map(|reference| format!("{FLUTTER_REFERENCE_PREFIX}{reference}")),
