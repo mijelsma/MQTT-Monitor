@@ -19,7 +19,6 @@ use super::{
     Editor, ItemLimit, SettingsSection, appearance_choice, choice_group, field, input_value,
     section_title, setting_row,
 };
-use crate::credentials;
 use crate::preferences::{Broker, BrokerSubscription};
 use crate::theme::Palette;
 use crate::workspace::Workspace;
@@ -118,7 +117,6 @@ pub struct BrokerEditor {
     username: Entity<InputState>,
     password: Entity<InputState>,
     show_password: bool,
-    file_password: bool,
     remove_password: bool,
     subscription: Option<SubscriptionEditor>,
 }
@@ -231,8 +229,6 @@ impl Workspace {
                     .placeholder(tr("Optional"))
                     .masked(true)
             }),
-            file_password: broker.password.is_some()
-                || !cfg!(any(windows, target_os = "macos", target_os = "ios")),
             draft: broker,
             show_password: false,
             remove_password: false,
@@ -526,15 +522,7 @@ impl Workspace {
                                 }
                             }))
                     )))
-                .child(div().flex().flex_wrap().gap_2().justify_between().items_center()
-                    .child(div().text_size(px(12.)).text_color(theme.secondary).child(tr("Password storage")))
-                    .child(choice_group([(false,tr("System vault")),(true,"settings.json")].map(|(file,label)|{
-                        appearance_choice(("password-storage",file as usize),label,editor.file_password==file,theme,cx)
-                            .debug_selector(move||format!("mqtt-password-file-{file}"))
-                            .disabled(!file && !cfg!(any(windows,target_os="macos",target_os="ios")))
-                            .on_click(cx.listener(move|view,_,_,cx|view.update_broker_editor(cx,|editor|editor.file_password=file)))
-                    }))))
-                .when(editor.file_password && !editor.remove_password,|card|card.child(div()
+                .when(!editor.remove_password,|card|card.child(div()
                     .rounded(px(7.)).p_2().bg(gpui_kit::Hsla::from(theme.amber).opacity(0.10))
                     .text_size(px(12.)).text_color(theme.amber)
                     .child(tr("Anyone who can read settings.json or its backups can see this password."))))
@@ -987,13 +975,12 @@ impl Workspace {
         }
         let old = index.map(|index| &self.preferences.brokers[index]);
         let entered = input_value(&editor.password, cx);
-        let move_password = editor.file_password != broker.password.is_some();
-        let password = if !entered.is_empty() {
-            Some(entered)
-        } else if !editor.remove_password && (index.is_none() || move_password) {
+        let password = if editor.remove_password {
+            None
+        } else if entered.is_empty() {
             broker.saved_password()?
         } else {
-            None
+            Some(entered)
         };
         self.preferences.validate_broker(&broker, index)?;
         let connection = broker.connection(password.clone()).validated()?;
@@ -1003,29 +990,12 @@ impl Workspace {
             tls.transport().map_err(anyhow::Error::msg)?;
         }
 
-        // Save the new destination first. The old vault entry is removed only
-        // after the atomic settings write succeeds.
-        let mut new_reference = None;
-        if let Some(password) = password {
-            ensure!(
-                self.store.is_some(),
-                tr("Settings storage is unavailable. The password was not saved.")
-            );
-            if editor.file_password {
-                broker.password = Some(crate::preferences::FilePassword(password));
-                broker.password_ref = None;
-            } else {
-                new_reference = Some(credentials::store(&password)?);
-                broker.password_ref = new_reference.clone();
-                broker.password = None;
-            }
-        } else if editor.remove_password {
-            broker.password_ref = None;
-            broker.password = None;
-        }
-        let stale_reference = old
-            .and_then(|previous| previous.password_ref.clone())
-            .filter(|reference| Some(reference) != broker.password_ref.as_ref());
+        ensure!(
+            password.is_none() || self.store.is_some(),
+            tr("Settings storage is unavailable. The password was not saved.")
+        );
+        broker.password = password.map(crate::preferences::FilePassword);
+        broker.password_ref = None;
         let reconnect = index
             .and_then(|index| self.broker_monitor(index))
             .is_some_and(crate::monitor::Monitor::active)
@@ -1048,9 +1018,6 @@ impl Workspace {
         if let Some(store) = &self.store
             && let Err(error) = store.write(&preferences)
         {
-            if let Some(reference) = new_reference {
-                credentials::delete(&reference);
-            }
             return Err(error.context(tr("Could not save the broker profile.")));
         }
         self.preferences = preferences;
@@ -1060,9 +1027,6 @@ impl Workspace {
                     self.preferences.default_scope,
                     self.preferences.default_match,
                 )));
-        }
-        if let Some(reference) = stale_reference {
-            credentials::delete(&reference);
         }
         self.close_settings_editor(cx);
         if reconnect && let Some(index) = index {
@@ -1117,9 +1081,6 @@ impl Workspace {
             .expect("selected broker monitor exists");
         self.inactive_monitors = monitors;
         self.preferences = preferences;
-        if let Some(reference) = broker.password_ref {
-            credentials::delete(&reference);
-        }
         if index == active {
             self.dashboard.reset();
             self.tree_cursor = None;
@@ -1174,7 +1135,7 @@ mod tests {
     use gpui_kit::{TestAppContext, base::Root, size};
 
     #[gpui_kit::test]
-    fn file_password_is_explicit_round_trips_and_can_be_removed(cx: &mut TestAppContext) {
+    fn password_is_saved_in_settings_by_default_and_can_be_removed(cx: &mut TestAppContext) {
         use crate::preferences::PreferenceStore;
         cx.update(gpui_kit::init);
         let directory = tempfile::tempdir().unwrap();
@@ -1205,14 +1166,11 @@ mod tests {
         let workspace = workspace.unwrap();
         cx.simulate_resize(size(px(1100.), px(1000.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        let button = cx.debug_bounds("mqtt-password-file-true").unwrap();
-        cx.simulate_click(button.center(), Default::default());
         cx.update(|window, cx| {
             workspace.update(cx, |view, cx| {
                 let Some(Editor::Broker(editor)) = &view.editor else {
                     panic!()
                 };
-                assert!(editor.file_password);
                 editor.password.update(cx, |input, cx| {
                     input.set_value(" synthetic secret ", window, cx)
                 });

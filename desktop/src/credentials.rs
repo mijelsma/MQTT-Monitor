@@ -1,4 +1,16 @@
+//! Read-only bridge for v1 and early Rust broker profiles.
 use anyhow::Result;
+
+pub fn read(reference: &str) -> Result<String> {
+    let valid = match reference.strip_prefix(FLUTTER_REFERENCE_PREFIX) {
+        Some(account) => {
+            account.starts_with("mqtt-monitor.broker.") && account.ends_with(".password")
+        }
+        None => uuid::Uuid::parse_str(reference).is_ok(),
+    };
+    anyhow::ensure!(valid, "Invalid MQTT password reference");
+    read_legacy(reference)
+}
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 const SERVICE: &str = "com.micheljelsma.mqttmonitor.gpui.broker";
@@ -7,7 +19,7 @@ const FLUTTER_SERVICE: &str = "MQTT Monitor";
 pub const FLUTTER_REFERENCE_PREFIX: &str = "flutter-keychain:";
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub fn read(reference: &str) -> Result<String> {
+fn read_legacy(reference: &str) -> Result<String> {
     use anyhow::Context as _;
     let (service, account) = reference
         .strip_prefix(FLUTTER_REFERENCE_PREFIX)
@@ -17,36 +29,10 @@ pub fn read(reference: &str) -> Result<String> {
     Ok(String::from_utf8(bytes)?)
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub fn store(password: &str) -> Result<String> {
-    use anyhow::Context as _;
-    let reference = uuid::Uuid::new_v4().to_string();
-    security_framework::passwords::set_generic_password(SERVICE, &reference, password.as_bytes())
-        .context("Could not save the broker password to Keychain.")?;
-    Ok(reference)
-}
-
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub fn delete(reference: &str) {
-    if reference.starts_with(FLUTTER_REFERENCE_PREFIX) {
-        // The Flutter installation still owns this item.
-        return;
-    }
-    let _ = security_framework::passwords::delete_generic_password(SERVICE, reference);
-}
-
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
-pub fn read(_: &str) -> Result<String> {
+fn read_legacy(_: &str) -> Result<String> {
     anyhow::bail!("This profile uses a password stored in macOS Keychain.")
 }
-
-#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
-pub fn store(_: &str) -> Result<String> {
-    anyhow::bail!("Saving broker passwords requires macOS Keychain.")
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
-pub fn delete(_: &str) {}
 
 #[cfg(windows)]
 fn entry(reference: &str) -> Result<keyring::Entry> {
@@ -54,7 +40,7 @@ fn entry(reference: &str) -> Result<keyring::Entry> {
 }
 
 #[cfg(windows)]
-pub fn read(reference: &str) -> Result<String> {
+fn read_legacy(reference: &str) -> Result<String> {
     let saved = entry(reference)?;
     match saved.get_password() {
         Ok(value) => Ok(value),
@@ -67,25 +53,9 @@ pub fn read(reference: &str) -> Result<String> {
                     "Re-enter the broker password once in Settings after migrating from Flutter."
                 ))
             })?;
-            // Leave v1 intact. Keep using its protected value if the vault is unavailable.
-            let _ = saved.set_password(&password);
             Ok(password)
         }
         Err(error) => Err(error.into()),
-    }
-}
-
-#[cfg(windows)]
-pub fn store(password: &str) -> Result<String> {
-    let id = uuid::Uuid::new_v4().to_string();
-    entry(&id)?.set_password(password)?;
-    Ok(id)
-}
-
-#[cfg(windows)]
-pub fn delete(reference: &str) {
-    if let Ok(credential) = entry(reference) {
-        let _ = credential.delete_credential();
     }
 }
 

@@ -359,9 +359,6 @@ pub fn tr(english: &'static str) -> &'static str {
         "PREVIEW" => "VOORBEELD",
         "Panels at startup" => "Panelen bij opstarten",
         "Password" => "Wachtwoord",
-        "Password saved in Keychain. Enter a new value to replace it." => {
-            "Wachtwoord in Sleutelhanger. Typ een nieuw wachtwoord om het te vervangen."
-        }
         "Pause" => "Pauzeren",
         "Pause automatic scrolling" => "Automatisch scrollen pauzeren",
         "Payload previews" => "Berichtvoorbeelden",
@@ -593,9 +590,6 @@ pub fn tr(english: &'static str) -> &'static str {
         "Re-enter the broker password once in Settings after migrating from Flutter." => {
             "Vul na de overstap vanuit Flutter het brokerwachtwoord eenmalig opnieuw in bij Instellingen."
         }
-        "Password saved in the system vault. Enter a new value to replace it." => {
-            "Wachtwoord in de systeemkluis. Typ een nieuw wachtwoord om het te vervangen."
-        }
         "Software updates" => "Software-updates",
         "Updates are available in signed releases. This development build stays local." => {
             "Updates zijn beschikbaar in ondertekende releases. Deze ontwikkelversie blijft lokaal."
@@ -619,8 +613,6 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "Include beta releases" => "Ook bètaversies",
         "Also look for preview versions." => "Zoek ook naar testversies.",
-        "System vault" => "Systeemkluis",
-        "Password storage" => "Wachtwoordopslag",
         "Leave blank to keep the saved password." => {
             "Laat leeg om het bewaarde wachtwoord te behouden."
         }

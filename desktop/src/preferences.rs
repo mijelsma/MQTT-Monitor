@@ -12,7 +12,7 @@ use mqtt_monitor::{
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
-/// Only present after opting in to readable settings.json storage.
+/// Stored as plain text in settings.json. Keep it out of debug logs.
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct FilePassword(pub String);
@@ -646,6 +646,24 @@ impl PreferenceStore {
         Ok(preferences)
     }
 
+    /// Only after resolving a legacy password for a connection. Keep the
+    /// reference for a retry if the atomic settings write fails.
+    pub fn migrate_password(
+        &self,
+        prefs: &mut Preferences,
+        index: usize,
+        password: &str,
+    ) -> Result<()> {
+        let mut next = prefs.clone();
+        let profile = &mut next.brokers[index];
+        profile.password = Some(FilePassword(password.to_owned()));
+        profile.password_ref = None;
+        self.write(&next)
+            .context(tr("Could not save the broker profile."))?;
+        *prefs = next;
+        Ok(())
+    }
+
     pub fn write(&self, preferences: &Preferences) -> Result<()> {
         let folder = self.0.parent().context(tr("Missing settings directory."))?;
         fs::create_dir_all(folder)?;
@@ -661,6 +679,34 @@ impl PreferenceStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_password_migration_retries_until_the_settings_are_persisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut prefs = Preferences::default();
+        prefs.brokers[0].password_ref =
+            Some("flutter-keychain:mqtt-monitor.broker.YQ==.password".into());
+        let broken = PreferenceStore(dir.path().into());
+        assert!(broken.migrate_password(&mut prefs, 0, " secret ").is_err());
+        assert!(prefs.broker().password_ref.is_some());
+        assert!(prefs.broker().password.is_none());
+        let store = PreferenceStore(dir.path().join("settings.json"));
+        store.migrate_password(&mut prefs, 0, " secret ").unwrap();
+        let saved = store.read().unwrap();
+        assert_eq!(
+            saved.broker().saved_password().unwrap().as_deref(),
+            Some(" secret ")
+        );
+        assert!(saved.broker().password_ref.is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                store.path().metadata().unwrap().permissions().mode() & 0o077,
+                0
+            );
+        }
+    }
 
     #[test]
     fn the_old_single_filter_becomes_a_subscription_without_changing_its_qos() {

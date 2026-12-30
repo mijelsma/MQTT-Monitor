@@ -509,6 +509,13 @@ impl Workspace {
         }) {
             return;
         }
+        let migration = if let (Some(store), Some(_), Ok(Some(value))) =
+            (&self.store, &broker.password_ref, &password)
+        {
+            store.migrate_password(&mut self.preferences, index, value)
+        } else {
+            Ok(())
+        };
         let result = password.and_then(|password| {
             self.broker_monitor_mut(index)
                 .expect("broker monitor exists")
@@ -528,6 +535,9 @@ impl Workspace {
                     self.preferences.connected_brokers.push(index);
                     self.preferences.connected_brokers.sort_unstable();
                     self.save(cx);
+                }
+                if let Err(error) = migration {
+                    self.report(error.to_string(), true, cx);
                 }
                 cx.notify();
             }
