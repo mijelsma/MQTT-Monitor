@@ -624,7 +624,7 @@ impl Workspace {
                                                 let view = action_view.clone();
                                                 let menu = menu_view.clone();
                                                 div()
-                                                    .w(px(250.0))
+                                                    .w(px(286.0))
                                                     .h(px(COMPACT_NAV_HEIGHT))
                                                     .flex()
                                                     .items_center()
@@ -667,16 +667,13 @@ impl Workspace {
                                                             index,
                                                         ))
                                                         .small()
-                                                        .ghost()
-                                                        .icon(if connected {
-                                                            MonitorIcon::Disconnect
+                                                        .outline()
+                                                        .rounded(px(7.0))
+                                                        .w(px(90.0))
+                                                        .label(if connected {
+                                                            tr("Disconnect")
                                                         } else {
-                                                            MonitorIcon::Connect
-                                                        })
-                                                        .text_color(if connected {
-                                                            theme.secondary
-                                                        } else {
-                                                            theme.success
+                                                            tr("Connect")
                                                         })
                                                         .tooltip(if connected {
                                                             tr("Disconnect broker")
@@ -731,9 +728,9 @@ impl Workspace {
                         MonitorIcon::Connect
                     },
                     if active {
-                        tr("Disconnect")
+                        tr("Disconnect broker")
                     } else {
-                        tr("Connect")
+                        tr("Connect broker")
                     },
                     cx,
                 )

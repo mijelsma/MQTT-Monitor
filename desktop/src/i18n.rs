@@ -186,7 +186,7 @@ pub fn tr(english: &'static str) -> &'static str {
         "Delete variable" => "Variabele verwijderen",
         "Diff" => "Verschil",
         "Diff limited to 1 MiB per message" => "Vergelijking beperkt tot 1 MiB per bericht",
-        "Disconnect" => "Verbinding verbreken",
+        "Disconnect" => "Verbreken",
         "Disconnect broker" => "Verbinding verbreken",
         "Disconnected" => "Niet verbonden",
         "Dismiss" => "Sluiten",
