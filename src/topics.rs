@@ -9,7 +9,6 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use payload_order::PayloadOrder;
@@ -18,6 +17,7 @@ use crate::topic_query::TopicQuery;
 use crate::{BrowserOptions, ConnectionState, QoS, Subscription};
 
 const MAX_TREE_NODES: usize = 100_000;
+const _: () = assert!(MAX_TREE_NODES <= (1 << crate::traffic::ID_BITS));
 const MAX_TOPIC_NAME_BYTES: usize = 16 * 1024 * 1024;
 const PAYLOAD_BUDGET: usize = 64 * 1024 * 1024;
 const ROW_PREVIEW_BYTES: usize = 96;
@@ -167,6 +167,7 @@ struct Node {
     own_messages: u64,
     history_limit: usize,
     activity_ms: u64,
+    first_ms: u64,
     topics: u32,
 }
 
@@ -189,6 +190,7 @@ pub(crate) struct TopicStore {
     history_byte_budget: usize,
     sequence: u64,
     topology: u64,
+    pub(crate) traffic: crate::traffic::TrafficHistory,
     pub(crate) received: u64,
     pub(crate) untracked_messages: u64,
 }
@@ -212,6 +214,7 @@ impl Default for TopicStore {
             history_byte_budget: HISTORY_BYTES,
             sequence: 0,
             topology: 0,
+            traffic: Default::default(),
             received: 0,
             untracked_messages: 0,
         }
@@ -299,6 +302,15 @@ impl TopicStore {
         self.received += 1;
         self.sequence += 1;
         let Some(mut id) = self.topic_node(topic) else {
+            // Reserve a sequence slot without tracking or retaining the rejected topic.
+            self.traffic.record(
+                0,
+                self.sequence,
+                crate::traffic::now_ms(),
+                payload.len(),
+                qos,
+                retained,
+            );
             self.untracked_messages += 1;
             return;
         };
@@ -339,11 +351,19 @@ impl TopicStore {
         } else {
             None
         };
-        let received_at_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64;
+        let received_at_ms = crate::traffic::now_ms();
+        self.traffic.record(
+            row_id,
+            self.sequence,
+            received_at_ms,
+            payload_size,
+            qos,
+            retained,
+        );
         let row = &mut self.nodes[row_id as usize];
+        if row.own_messages == 0 {
+            row.first_ms = received_at_ms;
+        }
         row.own_messages += 1;
         row.message = Some(Message {
             revision: self.sequence,
@@ -429,9 +449,26 @@ impl TopicStore {
         let empty = Self {
             sequence: self.sequence,
             subscriptions: std::mem::take(&mut self.subscriptions),
+            traffic: self.traffic.empty(),
             ..Self::default()
         };
         std::mem::replace(self, empty)
+    }
+
+    pub(crate) fn traffic_read(&self, query: &crate::TrafficQuery) -> crate::traffic::TrafficRead {
+        let mut paths = Vec::with_capacity(self.topics.len());
+        for (id, node) in self.nodes.iter().enumerate() {
+            if let Some(path) = &node.topic {
+                paths.push((id as NodeId, path.clone(), node.first_ms));
+            }
+        }
+        self.traffic.read(query, paths)
+    }
+
+    pub(crate) fn traffic_topic_id(&self, path: &str) -> Option<NodeId> {
+        path.split('/').try_fold(0, |id, level| {
+            self.nodes[id as usize].children.get(level).copied()
+        })
     }
 
     fn topic_node(&mut self, topic: &str) -> Option<NodeId> {
@@ -1160,6 +1197,45 @@ mod tests {
         assert_eq!(
             store.payload(store.topics["b"], 2).as_deref(),
             Some(&b"BB"[..])
+        );
+    }
+}
+
+// Run with cargo test --release --lib traffic_ingest_probe -- --ignored --nocapture
+#[cfg(test)]
+#[test]
+#[ignore = "release-mode performance probe"]
+fn traffic_ingest_probe() {
+    use std::time::Instant;
+    for (topic_count, size, count) in [
+        (2_000, 256, 500_000),
+        (20_000, 256, 500_000),
+        (2_000, 32768, 100_000),
+    ] {
+        let topics: Vec<_> = (0..topic_count)
+            .map(|id| format!("site/{}/device/{id}/value", id % 100))
+            .collect();
+        let payload = Bytes::from(vec![b'x'; size]);
+        let mut runs = Vec::new();
+        for _ in 0..5 {
+            let mut store = TopicStore::default();
+            let start = Instant::now();
+            for index in 0..count {
+                store.ingest(
+                    &topics[index % topic_count],
+                    payload.clone(),
+                    QoS::AtMostOnce,
+                    false,
+                );
+            }
+            runs.push((count as f64 / start.elapsed().as_secs_f64()) as usize);
+            assert_eq!(store.received, count as u64);
+            assert_eq!(store.untracked_messages, 0);
+        }
+        runs.sort();
+        println!(
+            "topics={topic_count} bytes={size} median={}/s runs={runs:?}",
+            runs[2]
         );
     }
 }

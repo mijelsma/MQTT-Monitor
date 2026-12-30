@@ -12,7 +12,7 @@ use crate::{
     MonitorSnapshot, OutlineRequest, Protocol, QoS, TopicHistory,
 };
 
-const MAX_PACKET_SIZE: u32 = 8 * 1024 * 1024;
+pub(crate) const MAX_PACKET_SIZE: u32 = 8 * 1024 * 1024;
 const MIN_RETRY: Duration = Duration::from_millis(300);
 const MAX_RETRY: Duration = Duration::from_secs(8);
 static NEXT_CLIENT: AtomicU64 = AtomicU64::new(0);
@@ -188,6 +188,34 @@ impl MonitorSession {
 }
 
 impl MonitorSession {
+    /// Compute on a background worker. Filtering and aggregation happen outside the ingest lock.
+    pub fn traffic(&self, query: &crate::TrafficQuery) -> crate::TrafficSnapshot {
+        let read = self
+            .state
+            .lock()
+            .expect("session state lock")
+            .topics
+            .traffic_read(query);
+        read.analyze(query)
+    }
+
+    pub fn set_traffic_retention(&self, seconds: u32) {
+        self.state
+            .lock()
+            .expect("session state lock")
+            .topics
+            .traffic
+            .set_retention(seconds);
+    }
+
+    pub fn traffic_topic_id(&self, path: &str) -> Option<u32> {
+        self.state
+            .lock()
+            .expect("session state lock")
+            .topics
+            .traffic_topic_id(path)
+    }
+
     pub fn browse_window(
         &self,
         browser: &mut crate::TopicBrowser,
