@@ -382,9 +382,63 @@ pub enum TerminalJson {
     Minified,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrafficView {
+    #[default]
+    Flow,
+    Heatmap,
+    Statistics,
+}
+
+impl TrafficView {
+    pub const ALL: [Self; 3] = [Self::Flow, Self::Heatmap, Self::Statistics];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Flow => "Flow",
+            Self::Heatmap => "Heatmap",
+            Self::Statistics => tr("Statistics"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(default)]
+pub struct TrafficSettings {
+    pub view: TrafficView,
+    pub window_secs: u32,
+    pub retention_secs: u32,
+    pub max_nodes: usize,
+    pub packets: bool,
+    pub refresh_ms: u64,
+}
+
+impl Default for TrafficSettings {
+    fn default() -> Self {
+        Self {
+            view: TrafficView::Flow,
+            window_secs: 300,
+            retention_secs: 3600,
+            max_nodes: 50,
+            packets: true,
+            refresh_ms: 1000,
+        }
+    }
+}
+
+impl TrafficSettings {
+    pub fn normalize(&mut self) {
+        self.retention_secs = self.retention_secs.clamp(60, 3600);
+        self.window_secs = self.window_secs.clamp(1, self.retention_secs);
+        self.max_nodes = self.max_nodes.clamp(10, 200);
+        self.refresh_ms = self.refresh_ms.clamp(250, 5000);
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub traffic: TrafficSettings,
     pub brokers: Vec<Broker>,
     pub active: usize,
     pub startup_connection: StartupConnection,
@@ -456,6 +510,7 @@ impl Default for Preferences {
             animations: true,
             animation_speed: 50,
             rate_samples: 10,
+            traffic: TrafficSettings::default(),
             rate_interval_ms: 1000,
             subscribe_qos: 1,
             subscription_history: true,
@@ -511,6 +566,7 @@ impl Preferences {
         self.connected_brokers.dedup();
         self.split_fraction = self.split_fraction.clamp(0.25, 0.75);
         self.rate_samples = self.rate_samples.clamp(2, 50);
+        self.traffic.normalize();
         self.rate_interval_ms = self.rate_interval_ms.clamp(500, 5000);
         self.animation_speed = self.animation_speed.min(100);
         self.default_publish_qos = self.default_publish_qos.min(2);

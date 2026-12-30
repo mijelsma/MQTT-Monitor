@@ -2,6 +2,7 @@ use crate::i18n::tr;
 mod about;
 mod broker;
 mod item_limit;
+mod traffic;
 
 pub(crate) use item_limit::ItemLimit;
 
@@ -46,6 +47,7 @@ pub enum SettingsSection {
     Inspector,
     Advanced,
     About,
+    Traffic,
 }
 
 impl SettingsSection {
@@ -58,6 +60,7 @@ impl SettingsSection {
                     Self::Topics,
                     Self::Inspector,
                     Self::Monitoring,
+                    Self::Traffic,
                 ],
             ),
             (
@@ -80,6 +83,7 @@ impl SettingsSection {
             Self::Variables => tr("Variables"),
             Self::Shortcuts => tr("Publishing"),
             Self::Monitoring => "Monitoring",
+            Self::Traffic => tr("Traffic"),
             Self::Interface => tr("Appearance"),
             Self::Topics => tr("Topic Tree"),
             Self::Inspector => "Inspector",
@@ -90,6 +94,7 @@ impl SettingsSection {
 
     fn description(self) -> &'static str {
         match self {
+            Self::Traffic => tr("Explore message rates, topic activity and bandwidth."),
             Self::Brokers => tr("Manage groups, connections, protocols and topic filters."),
             Self::Dashboard => tr("Manage charts for the selected broker."),
             Self::Variables => tr("Reuse values in publish topics and payloads."),
@@ -110,6 +115,9 @@ impl SettingsSection {
 
     fn matches(self, query: &str) -> bool {
         let keywords = match self {
+            Self::Traffic => {
+                "traffic verkeer flow heatmap statistics statistieken packet animation refresh nodes history retention bandbreedte tijdsvenster"
+            }
             Self::Brokers => {
                 "verbinding groepen abonnement wachtwoord beveiliging group groups connection host port subscription protocol mqtt qos add tls ssl security authentication username password certificate client id history"
             }
@@ -146,6 +154,7 @@ impl SettingsSection {
             Self::Variables => IconName::CaseSensitive,
             Self::Shortcuts => IconName::Star,
             Self::Monitoring => IconName::ChartPie,
+            Self::Traffic => IconName::ChartPie,
             Self::Interface => IconName::Palette,
             Self::Topics => IconName::Folder,
             Self::Inspector => IconName::PanelRight,
@@ -513,6 +522,7 @@ impl Workspace {
             SettingsSection::Variables => self.variables_view(theme, cx),
             SettingsSection::Shortcuts => self.publishing_view(theme, cx),
             SettingsSection::Monitoring => self.monitoring_view(theme, cx),
+            SettingsSection::Traffic => self.traffic_settings(theme, cx),
             SettingsSection::Interface => self.interface_view(theme, window, cx),
             SettingsSection::Topics => self.topic_settings(theme, cx),
             SettingsSection::Inspector => self.inspector_settings(theme, window, cx),

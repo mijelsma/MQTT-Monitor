@@ -639,6 +639,31 @@ pub fn tr(english: &'static str) -> &'static str {
             "Laat leeg om het bewaarde wachtwoord te behouden."
         }
         "Saved password" => "Bewaard wachtwoord",
+        "Traffic" => "Verkeer",
+        "Statistics" => "Statistieken",
+        "Default view" => "Standaardweergave",
+        "Choose how Traffic opens." => "Kies hoe Verkeer opent.",
+        "Time window" => "Tijdsvenster",
+        "Initial period for totals and charts." => "Beginsperiode voor totalen en grafieken.",
+        "Visible nodes" => "Zichtbare knooppunten",
+        "Group smaller branches to keep the visualisation readable." => {
+            "Groepeer kleinere takken voor een overzichtelijke weergave."
+        }
+        "Packet animation" => "Pakketanimatie",
+        "Show movement in Flow when animations are enabled." => {
+            "Toon beweging in Flow als animaties aan staan."
+        }
+        "Traffic history" => "Verkeershistorie",
+        "Maximum time to keep traffic statistics per connection. Shortening this discards older samples." => {
+            "Maximale bewaartijd per verbinding. Bij verkorten vervallen oudere metingen."
+        }
+        "Refresh interval" => "Verversingsinterval",
+        "How often to refresh Traffic while it is visible." => {
+            "Hoe vaak het zichtbare verkeersoverzicht wordt ververst."
+        }
+        "Explore message rates, topic activity and bandwidth." => {
+            "Bekijk berichtsnelheden, topicactiviteit en bandbreedte."
+        }
         _ => english,
     }
 }

@@ -25,6 +25,10 @@ gpui_kit::assets::icon_assets!(
         ExternalLink,
         TextWrap,
         Braces,
+        Network,
+        Play,
+        Pause,
+        ListFilter,
         ChevronsDownUp,
         ChevronsUpDown
     ]
