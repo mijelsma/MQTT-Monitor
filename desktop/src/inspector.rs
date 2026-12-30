@@ -53,6 +53,7 @@ enum CopyTarget {
 pub(crate) struct InspectorCopy {
     request: u64,
     confirmed: Option<CopyTarget>,
+    pub(crate) hovered_level: Option<usize>,
 }
 
 impl InspectorCopy {
@@ -1522,7 +1523,10 @@ impl Workspace {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .cursor_text()
+                            .when(!title.contains('/'), |d| {
+                                d.cursor_pointer()
+                                    .hover(|style| style.text_color(theme.accent))
+                            })
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(16.))
                             .id("copy-topic-leaf")
@@ -1551,36 +1555,74 @@ impl Workspace {
                 let path: SharedString = topic.to_owned().into();
                 let measure = gpui_kit::StyledText::new(path.clone());
                 let layout = measure.layout().clone();
-                let mut marks = topic
-                    .match_indices('/')
-                    .map(|(i, _)| {
-                        (
-                            i..i + 1,
+                let hover_layout = layout.clone();
+                let hover_path = path.clone();
+                let hovered = self.inspector_copy.hovered_level;
+                let mut marks = Vec::new();
+                let mut start = 0;
+                for level in topic.split('/') {
+                    let end = start + level.len();
+                    if !level.is_empty() && (hovered == Some(start) || copied == Some(start)) {
+                        let color = if copied == Some(start) {
+                            theme.success
+                        } else {
+                            theme.accent
+                        };
+                        marks.push((
+                            start..end,
+                            gpui_kit::HighlightStyle {
+                                color: Some(color.into()),
+                                background_color: (hovered == Some(start))
+                                    .then(|| theme.selected.into()),
+                                ..Default::default()
+                            },
+                        ));
+                    }
+                    if end < topic.len() {
+                        marks.push((
+                            end..end + 1,
                             gpui_kit::HighlightStyle {
                                 color: Some(theme.accent.into()),
                                 ..Default::default()
                             },
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                if let Some(start) = copied
-                    && let Some((_, level)) = topic_level(topic, start)
-                {
-                    marks.push((
-                        start..start + level.len(),
-                        gpui_kit::HighlightStyle {
-                            color: Some(theme.success.into()),
-                            ..Default::default()
-                        },
-                    ));
-                    marks.sort_by_key(|m| m.0.start);
+                        ));
+                    }
+                    start = end + 1;
                 }
                 card.child(
                     div()
                         .id("inspected-topic-path")
                         .debug_selector(|| "mqtt-topic-path".into())
                         .relative()
-                        .cursor_text()
+                        .map(|d| {
+                            if hovered.is_some() {
+                                d.cursor_pointer()
+                            } else {
+                                d.cursor_text()
+                            }
+                        })
+                        .on_mouse_move(cx.listener(
+                            move |view, event: &gpui_kit::MouseMoveEvent, _, cx| {
+                                let next = if event.pressed_button.is_none() {
+                                    hover_layout
+                                        .index_for_position(event.position)
+                                        .ok()
+                                        .and_then(|i| topic_level(&hover_path, i))
+                                        .map(|(start, _)| start)
+                                } else {
+                                    None
+                                };
+                                if view.inspector_copy.hovered_level != next {
+                                    view.inspector_copy.hovered_level = next;
+                                    cx.notify();
+                                }
+                            },
+                        ))
+                        .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                            if !over && view.inspector_copy.hovered_level.take().is_some() {
+                                cx.notify();
+                            }
+                        }))
                         .font_family(PAYLOAD_FONT)
                         .text_size(px(12.))
                         .line_height(px(18.))

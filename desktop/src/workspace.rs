@@ -807,6 +807,7 @@ impl Workspace {
     }
 
     pub(crate) fn reset_message_history(&mut self) {
+        self.inspector_copy.hovered_level = None;
         self.json_minified = self.preferences.json_minified;
         self.terminal = None;
         self.message_history_open = false;
@@ -1239,6 +1240,7 @@ mod kit_tests {
     fn topic_path_supports_partial_text_selection(cx: &mut TestAppContext) {
         use gpui_kit::{MouseButton, base::TextSelection, point, px};
         cx.update(gpui_kit::init);
+        let mut workspace = None;
         let path = "local/ltt/airhub/airhub-0274/provision";
         let (_, cx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|cx| {
@@ -1252,11 +1254,40 @@ mod kit_tests {
                 view.monitor.selected_path = Some(path.to_owned());
                 view
             });
+            workspace = Some(view.clone());
             Root::new(view, window, cx)
         });
+        let workspace = workspace.unwrap();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let bounds = cx.debug_bounds("mqtt-topic-path").unwrap();
         let click = point(bounds.left() + px(12.), bounds.top() + px(9.));
+        let serial = point(bounds.left() + px(140.), click.y);
+        cx.simulate_mouse_move(serial, None, Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.inspector_copy.hovered_level),
+            Some(17)
+        );
+        cx.simulate_click(serial, Default::default());
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("airhub-0274")
+        );
+        cx.simulate_mouse_move(
+            point(bounds.left(), bounds.bottom() + px(10.)),
+            None,
+            Default::default(),
+        );
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.inspector_copy.hovered_level),
+            None
+        );
+        cx.simulate_mouse_move(click, None, Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.inspector_copy.hovered_level),
+            Some(0)
+        );
         cx.simulate_click(click, Default::default());
         assert_eq!(
             cx.read_from_clipboard()
@@ -1268,6 +1299,10 @@ mod kit_tests {
         let end = point(bounds.left() + px(112.), bounds.center().y);
         cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
         cx.simulate_mouse_move(end, Some(MouseButton::Left), Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.inspector_copy.hovered_level),
+            None
+        );
         cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
