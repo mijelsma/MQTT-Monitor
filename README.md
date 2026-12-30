@@ -30,7 +30,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/monitor.png">
-    <img src="docs/images/monitor-light.png" alt="The live topic tree and the JSON payload for studio/air/climate" width="95%">
+    <img src="docs/images/monitor-light.png" alt="The live topic tree and the JSON payload for studio/air/climate" width="100%">
   </picture>
 </p>
 
@@ -78,7 +78,7 @@ Inspect a payload as text, formatted JSON or a hex dump with offsets and ASCII. 
 Select a message in **History** to compare it with the one before it. Scroll through the list with the comparison open. Choose **Diff** for an inline view or **Split** for side-by-side changes. Pin one message to use it as a baseline while you browse.
 
 <p align="center">
-  <img src="docs/images/history.png" alt="Side-by-side changes to CO₂ and fan speed in two consecutive JSON messages" width="95%">
+  <img src="docs/images/history.png" alt="Side-by-side changes to CO₂ and fan speed in two consecutive JSON messages" width="100%">
 </p>
 
 Set a history limit per subscription and give the topic you're inspecting a larger buffer. **Settings → Inspector → Open topic history** defaults to 5,000 messages. The extra history starts when you select the topic.
@@ -88,7 +88,7 @@ Set a history limit per subscription and give the topic you're inspecting a larg
 Open **Terminal** on a log topic to follow ESPHome or other device output in ANSI color. Turn off line wrapping to scroll across long lines, or format JSON as it arrives. Scroll up to pause following and click **Latest** to catch up.
 
 <p align="center">
-  <img src="docs/images/terminal.png" alt="Live, color-coded MQTT logs from a demo gateway" width="95%">
+  <img src="docs/images/terminal.png" alt="Live, color-coded MQTT logs from a demo gateway" width="100%">
 </p>
 
 For example, listen on `studio/gateway/logs`, change **Send to** to `studio/gateway/command` and send `status`. The terminal publishes the text over MQTT. It never runs local shell commands.
@@ -98,7 +98,7 @@ For example, listen on `studio/gateway/logs`, change **Send to** to `studio/gate
 Add a numeric topic or a field inside a JSON payload to a chart. Give it a title and unit, choose lines or bars, and pause the dashboard to inspect a change.
 
 <p align="center">
-  <img src="docs/images/dashboard-light.png" alt="Live charts for temperature, humidity, power and other sample sensors" width="95%">
+  <img src="docs/images/dashboard-light.png" alt="Live charts for temperature, humidity, power and other sample sensors" width="100%">
 </p>
 
 ### Message shortcuts, with variables
