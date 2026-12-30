@@ -528,6 +528,16 @@ pub struct PreferenceStore(PathBuf);
 
 impl PreferenceStore {
     pub fn open() -> Result<Self> {
+        // Release settings belong to the user, independent of the UI toolkit.
+        // Keep development builds separate so they cannot overwrite a live profile.
+        if option_env!("MQTT_RELEASE_VERSION").is_some() && cfg!(any(windows, target_os = "macos"))
+        {
+            let dirs =
+                directories::BaseDirs::new().context(tr("No settings directory is available."))?;
+            return Ok(Self(
+                dirs.config_dir().join("MQTT Monitor").join("settings.json"),
+            ));
+        }
         let config = ProjectDirs::from("com", "Michel Jelsma", "MQTT Monitor GPUI")
             .context(tr("No settings directory is available."))?;
         Ok(Self(config.config_dir().join("settings.json")))

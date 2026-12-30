@@ -48,14 +48,17 @@ pub fn load_from_flutter() -> Result<Option<Preferences>> {
 }
 
 #[cfg(windows)]
-pub fn load_from_flutter() -> Result<Option<Preferences>> {
-    let Some(root) = std::env::var_os("APPDATA") else {
-        return Ok(None);
-    };
-    let path = PathBuf::from(root)
+pub(crate) fn windows_flutter_dir() -> Result<PathBuf> {
+    Ok(directories::BaseDirs::new()
+        .context("Missing application data folder")?
+        .data_dir()
         .join("Michel Jelsma")
-        .join("MQTT Monitor")
-        .join("shared_preferences.json");
+        .join("MQTT Monitor"))
+}
+
+#[cfg(windows)]
+pub fn load_from_flutter() -> Result<Option<Preferences>> {
+    let path = windows_flutter_dir()?.join("shared_preferences.json");
     if !path.try_exists()? {
         return Ok(None);
     }

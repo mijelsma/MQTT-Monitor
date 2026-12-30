@@ -524,9 +524,7 @@ impl Workspace {
                 .when(saved_password, |card| {
                     card.child(div().flex().items_center().gap_2()
                         .child(div().flex_1().text_size(px(12.0)).text_color(theme.secondary).child(
-                            if editor.remove_password { tr("Saved password will be removed.") } else if cfg!(windows) && editor.draft.password_ref.as_deref().is_some_and(|id| id.starts_with(credentials::FLUTTER_REFERENCE_PREFIX)) {
-                                tr("Re-enter the broker password once in Settings after migrating from Flutter.")
-                            } else { tr("Password saved in the system vault. Enter a new value to replace it.") }
+                            if editor.remove_password { tr("Saved password will be removed.") } else { tr("Password saved in the system vault. Enter a new value to replace it.") }
                         ))
                         .child(Button::new("broker-clear-password").small().outline()
                             .label(if editor.remove_password { tr("Keep password") } else { tr("Remove password") })
