@@ -73,73 +73,10 @@ impl Workspace {
         let height = window.viewport_size().height.as_f32();
         let compact = width < 780.;
         let tiny = width < 510.;
+        let narrow = width < 600.;
         let s = &self.traffic;
-        let paused = s.paused.is_some();
-        let back = Button::new("traffic-back")
-            .small()
-            .ghost()
-            .icon(IconName::ChevronLeft)
-            .text_color(theme.secondary)
-            .when(!tiny, |b| b.label("Monitor"))
-            .on_click(cx.listener(|v, _, w, cx| v.go_back(w, cx)));
-        let bar = div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .h(px(52.))
-            .gap_2()
-            .px_3()
-            .bg(theme.title_bar)
-            .border_b_1()
-            .border_color(theme.border)
-            .child(back)
-            .when(!tiny, |b| {
-                b.child(div().h(px(17.)).w(px(1.)).bg(theme.border).mr_1())
-            })
-            .when(!tiny, |b| {
-                b.child(theme.icon(Glyph::Network, theme.accent).size(px(16.)))
-            })
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Traffic")))
-            .child(window_drag_area("traffic-drag").flex_1())
-            .child(self.broker_selector(theme, compact, cx))
-            .child(
-                Button::new("traffic-live")
-                    .ghost()
-                    .icon(if paused { Glyph::Play } else { Glyph::Pause })
-                    .text_color(if paused {
-                        theme.accent
-                    } else {
-                        theme.secondary
-                    })
-                    .when(!tiny, |b| {
-                        b.label(if paused {
-                            t("Go live", "Naar live")
-                        } else {
-                            "Live"
-                        })
-                    })
-                    .tooltip(if paused {
-                        t("Return to live", "Terug naar live")
-                    } else {
-                        t("Pause display", "Weergave pauzeren")
-                    })
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        let end = v.traffic.data.end_ms;
-                        v.traffic_range(
-                            (!paused && end > 0).then_some(end),
-                            v.traffic.window_secs,
-                            cx,
-                        );
-                    })),
-            )
-            .child(
-                toolbar_action("traffic-settings", IconName::Settings2, tr("Settings")).on_click(
-                    cx.listener(|v, _, window, cx| {
-                        v.navigate(Page::Settings, window, cx);
-                        v.select_settings_section(SettingsSection::Traffic, window, cx);
-                    }),
-                ),
-            );
+        let (filter_count, chips) = self.filter_chips(theme, cx);
+        let bar = self.traffic_header(theme, window, filter_count, cx);
         let main = if self.monitor.session.is_none() || s.data.rows.is_empty() {
             let waiting = self.monitor.session.is_some() && s.data.end_ms == 0;
             let offline = !self.monitor.active();
@@ -197,7 +134,6 @@ impl Workspace {
                 TrafficView::Statistics => self.traffic_statistics(theme, window, cx),
             }
         };
-        let (filter_count, chips) = self.filter_chips(theme, cx);
         let tabs = div()
             .debug_selector(|| "traffic-views".into())
             .flex_shrink_0()
@@ -237,13 +173,107 @@ impl Workspace {
                         cx.notify();
                     }))
             }));
+        let show_metrics = !tiny
+            && !(s.filters_open && height < 660. || s.history.compact_expanded && height < 520.);
+        let summary = div().flex().items_center().flex_shrink_0().bg(theme.pane);
+        let summary = if width >= 920. && show_metrics {
+            summary.pl_3().gap_3().child(tabs).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.traffic_metrics(theme, width - 260.)),
+            )
+        } else {
+            summary
+                .flex_col()
+                .when(show_metrics, |row| {
+                    row.child(self.traffic_metrics(theme, width).w_full())
+                })
+                .child(
+                    div()
+                        .flex()
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .when(narrow, |v| v.justify_center())
+                        .child(tabs),
+                )
+        };
+        let panel = s
+            .selected
+            .as_ref()
+            .filter(|_| s.drawer_ready)
+            .map(|path| self.traffic_detail(path, theme, cx));
+        let content = div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .flex()
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(main),
+            )
+            .when_some(panel, |d, side| {
+                d.child(side.when(width < 980., |side| {
+                    side.absolute().right_0().top_0().bottom_0()
+                }))
+            });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(bar)
+            .when(s.filters_open, |d| {
+                d.child(self.filter_panel(theme, narrow, window, cx).pt_2())
+            })
+            .children(chips.map(|row| row.when(!s.filters_open, |v| v.pt_2())))
+            .child(summary)
+            .when(s.data.truncated, |d| {
+                let warning = t(
+                    "Partial history · Some samples are outside the retention or storage limit.",
+                    "Onvolledige historie · Een deel valt buiten de bewaar- of opslaglimiet.",
+                );
+                d.child(
+                    div()
+                        .bg(theme.pane)
+                        .px_4()
+                        .pb_1()
+                        .text_size(px(11.))
+                        .text_color(theme.amber)
+                        .child(warning),
+                )
+            })
+            .child(content)
+            .when(!(s.filters_open && height < 590.), |d| {
+                d.child(self.traffic_history(theme, window, cx))
+            })
+            .into_any_element()
+    }
+
+    fn traffic_header(
+        &self,
+        theme: Palette,
+        window: &Window,
+        filter_count: usize,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let s = &self.traffic;
+        let paused = s.paused.is_some();
+        let width = window.viewport_size().width.as_f32();
+        let compact = width < 780.;
+        let tiny = width < 510.;
+        let narrow = width < 600.;
         let focused = s.search.read(cx).focus_handle(cx).is_focused(window);
         let filter_color = if s.filters_open || filter_count > 0 {
             theme.accent
         } else {
             theme.secondary
         };
-        let narrow = width < 565.;
         let search = theme
             .surface()
             .id("traffic-search-group")
@@ -258,7 +288,7 @@ impl Workspace {
             .gap_1()
             .when(narrow, |v| v.w_full())
             .when(!narrow, |v| {
-                v.w(px((width * 0.46).clamp(280., 446.))).flex_shrink(1.)
+                v.w(px((width * 0.42).min(446.))).flex_shrink(1.)
             })
             .when(focused, |v| {
                 v.border_color(Hsla::from(theme.accent).opacity(0.7))
@@ -279,7 +309,7 @@ impl Workspace {
                     )
                     .aria_label(t("Topic or MQTT filter", "Topic of MQTT-filter"))
                     .when(
-                        width >= 800. && !focused && s.search.read(cx).value().is_empty(),
+                        width >= 960. && !focused && s.search.read(cx).value().is_empty(),
                         |input| {
                             input.suffix(
                                 div()
@@ -317,7 +347,7 @@ impl Workspace {
                     .selected(s.filters_open)
                     .when(s.filters_open, |b| b.bg(theme.selected))
                     .child(theme.icon(Glyph::ListFilter, filter_color).size(px(15.)))
-                    .child("Filters")
+                    .when(width >= 740. || narrow, |b| b.child("Filters"))
                     .when(filter_count > 0, |b| {
                         b.child(
                             div()
@@ -347,59 +377,99 @@ impl Workspace {
                         cx.notify();
                     })),
             );
-        let filters = div()
+        let back = Button::new("traffic-back")
+            .small()
+            .ghost()
+            .icon(IconName::ChevronLeft)
+            .text_color(theme.secondary)
+            .when(!compact, |b| b.label("Monitor"))
+            .tooltip(tr("Back to Monitor"))
+            .on_click(cx.listener(|v, _, w, cx| v.go_back(w, cx)));
+        let row = div()
+            .debug_selector(|| "traffic-main-row".into())
             .flex()
-            .when(narrow, |d| d.flex_col())
+            .flex_shrink_0()
+            .items_center()
+            .h(px(52.))
+            .gap_2()
+            .child(back)
+            .when(!compact, |b| {
+                b.child(div().h(px(17.)).w(px(1.)).bg(theme.border).mr_1())
+            })
+            .when(!tiny, |b| {
+                b.child(theme.icon(Glyph::Network, theme.accent).size(px(16.)))
+            })
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Traffic")))
+            .child(window_drag_area("traffic-drag").flex_1());
+        let actions = div()
+            .flex()
             .items_center()
             .gap_2()
-            .px_3()
-            .py_2()
-            .bg(theme.pane)
             .flex_shrink_0()
-            .child(tabs)
-            .when(!narrow, |d| d.child(div().flex_1()))
-            .child(search);
-        let panel = s
-            .selected
-            .as_ref()
-            .filter(|_| s.drawer_ready)
-            .map(|path| self.traffic_detail(path, theme, cx));
-        let content = div()
-            .flex_1()
-            .min_h_0()
-            .relative()
-            .flex()
-            .overflow_hidden()
+            .child(self.broker_selector(theme, width < 1000., cx))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_hidden()
-                    .child(main),
+                Button::new("traffic-live")
+                    .ghost()
+                    .icon(if paused { Glyph::Play } else { Glyph::Pause })
+                    .text_color(if paused {
+                        theme.accent
+                    } else {
+                        theme.secondary
+                    })
+                    .when(!compact, |b| {
+                        b.label(if paused {
+                            t("Go live", "Naar live")
+                        } else {
+                            "Live"
+                        })
+                    })
+                    .tooltip(if paused {
+                        t("Return to live", "Terug naar live")
+                    } else {
+                        t("Pause display", "Weergave pauzeren")
+                    })
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        let end = v.traffic.data.end_ms;
+                        v.traffic_range(
+                            (!paused && end > 0).then_some(end),
+                            v.traffic.window_secs,
+                            cx,
+                        );
+                    })),
             )
-            .when_some(panel, |d, side| {
-                d.child(side.when(width < 980., |side| {
-                    side.absolute().right_0().top_0().bottom_0()
-                }))
-            });
-        div().size_full().flex().flex_col()
-            .child(bar)
-            .when(!tiny && !(s.filters_open && height<660. || s.history.compact_expanded && height<520.),|d|d.child(self.traffic_metrics(theme,width)))
-            .child(filters)
-            .when(s.filters_open,|d|d.child(self.filter_panel(theme,narrow,window,cx)))
-            .children(chips)
-            .when(s.data.truncated,|d|d.child(div().bg(theme.pane).px_4().pb_1().text_size(px(11.)).text_color(theme.amber)
-                .child(t("Partial history · Some samples are outside the retention or storage limit.","Onvolledige historie · Een deel valt buiten de bewaar- of opslaglimiet."))))
-            .child(content)
-            .when(!(s.filters_open && height<590.),|d|d.child(self.traffic_history(theme,window,cx)))
-            .into_any_element()
+            .child(
+                toolbar_action("traffic-settings", IconName::Settings2, tr("Settings")).on_click(
+                    cx.listener(|v, _, window, cx| {
+                        v.navigate(Page::Settings, window, cx);
+                        v.select_settings_section(SettingsSection::Traffic, window, cx);
+                    }),
+                ),
+            );
+        let bar = div()
+            .debug_selector(|| "traffic-header".into())
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .px_3()
+            .bg(theme.title_bar)
+            .border_b_1()
+            .border_color(theme.border);
+        if narrow {
+            bar.child(row.child(actions)).child(search).pb_2()
+        } else {
+            bar.child(
+                row.child(search)
+                    .child(window_drag_area("traffic-drag-right").flex_1())
+                    .child(actions),
+            )
+        }
     }
 
     fn traffic_metrics(&self, theme: Palette, width: f32) -> Div {
         let data = &self.traffic.data;
         let v = data.total;
-        let short = width < 820.;
+        let show_sparklines = width >= 940.;
+        let short = width < 820. || (show_sparklines && width < 1080.);
         let recent = t(
             "Activity over the last 5 seconds of the window",
             "Activiteit in de laatste 5 seconden van het venster",
@@ -505,7 +575,7 @@ impl Workspace {
                                         .child(value),
                                 ),
                         )
-                        .when_some(series.filter(|_| width > 1150.), |d, get| {
+                        .when_some(series.filter(|_| show_sparklines), |d, get| {
                             d.child(div().w(px(46.)).h(px(23.)).child(sparkline(
                                 &data.series,
                                 get,

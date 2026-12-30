@@ -470,7 +470,7 @@ mod tests {
             Root::new(view, window, cx)
         });
         let workspace = workspace.unwrap();
-        for width in [375., 620., 1200.] {
+        for width in [375., 600., 620., 780., 920., 1200.] {
             cx.simulate_resize(size(px(width), px(810.)));
             cx.update(|w, cx| w.draw(cx).clear(cx));
             let views = cx.debug_bounds("traffic-views").unwrap();
@@ -478,7 +478,15 @@ mod tests {
             let filters = cx.debug_bounds("traffic-filters").unwrap();
             assert_eq!(search.size.height, views.size.height);
             assert!(search.right() <= px(width) && search.contains(&filters.center()));
-            assert!(search.left() >= views.right() || search.top() >= views.bottom());
+            let header = cx.debug_bounds("traffic-header").unwrap();
+            let row = cx.debug_bounds("traffic-main-row").unwrap();
+            assert!(header.contains(&search.center()));
+            assert!(search.bottom() <= views.top());
+            if width >= 600. {
+                assert_eq!(search.center().y, row.center().y);
+            } else {
+                assert!(search.top() >= row.bottom());
+            }
         }
         let filters = cx.debug_bounds("traffic-filters").unwrap();
         cx.simulate_click(filters.center(), Default::default());
