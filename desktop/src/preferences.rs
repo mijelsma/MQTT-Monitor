@@ -31,6 +31,10 @@ pub struct Broker {
     pub client_certificate: Option<PathBuf>,
     pub client_key: Option<PathBuf>,
     pub subscriptions: Option<Vec<BrokerSubscription>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<PublishDraft>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub variables: BTreeMap<String, String>,
     // The Rust port originally saved a single filter and QoS on the profile.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub filter: String,
@@ -89,6 +93,8 @@ impl Default for Broker {
             client_certificate: None,
             client_key: None,
             subscriptions: None,
+            shortcuts: Vec::new(),
+            variables: BTreeMap::new(),
             filter: "#".into(),
             qos: 1,
         }
@@ -258,7 +264,7 @@ impl From<WordMatch> for MatchMode {
     }
 }
 
-#[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PublishDraft {
     pub topic: String,
     pub payload: String,
@@ -465,6 +471,17 @@ impl Preferences {
         &self.brokers[self.active]
     }
 
+    pub fn visible_shortcuts(&self) -> impl Iterator<Item = &PublishDraft> {
+        self.shortcuts.iter().chain(&self.broker().shortcuts)
+    }
+
+    pub fn variable(&self, key: &str) -> Option<&String> {
+        self.broker()
+            .variables
+            .get(key)
+            .or_else(|| self.variables.get(key))
+    }
+
     pub fn broker_groups(&self) -> Vec<(Option<String>, Vec<usize>)> {
         let mut groups: Vec<(Option<String>, Vec<usize>)> = Vec::new();
         for (index, broker) in self.brokers.iter().enumerate() {
@@ -514,7 +531,7 @@ impl Preferences {
             let Some((key, value)) = rest.split_once('}') else {
                 anyhow::bail!(tr("Close the variable reference with a brace."));
             };
-            let replacement = self.variables.get(key).with_context(|| {
+            let replacement = self.variable(key).with_context(|| {
                 crate::i18n::localized!(
                     "Set the variable {key} in Settings first.",
                     "Stel eerst de variabele {key} in via Instellingen."

@@ -240,6 +240,8 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
             client_certificate: optional_path(certificates, "clientCertificatePath"),
             client_key: optional_path(certificates, "clientPrivateKeyPath"),
             subscriptions: Some(subscriptions),
+            shortcuts: Vec::new(),
+            variables: BTreeMap::new(),
             filter: "#".into(),
             qos: 0,
         };
@@ -322,9 +324,14 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
     if let Some(value) = number(plist, "settings.rateIntervalMs") {
         preferences.rate_interval_ms = value.clamp(500, 5000);
     }
-    if let Some(value) = number(plist, "settings.defaultSubscribeQos") {
-        preferences.subscribe_qos = value.min(2) as u8;
-    }
+    let qos_default = |key: &str, fallback: u8| match text(plist, key) {
+        Some("qos0") => 0,
+        Some("qos1") => 1,
+        Some("qos2") => 2,
+        Some("lastUsed") => number(plist, "settings.lastUsedQos").unwrap_or(1).min(2) as u8,
+        _ => number(plist, key).map_or(fallback, |q| q.min(2) as u8),
+    };
+    preferences.subscribe_qos = qos_default("settings.defaultSubscribeQos", 0);
     if let Some(value) = boolean(plist, "settings.newSubscriptionHistoryEnabled") {
         preferences.subscription_history = value;
     }
@@ -332,11 +339,7 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
         preferences.subscription_retention =
             value.clamp(1, mqtt_monitor::Subscription::MAX_HISTORY as u64) as usize;
     }
-    if let Some(value) = number(plist, "settings.defaultPublishQos")
-        .or_else(|| number(plist, "settings.lastUsedQos"))
-    {
-        preferences.default_publish_qos = value.min(2) as u8;
-    }
+    preferences.default_publish_qos = qos_default("settings.defaultPublishQos", 1);
     preferences.default_scope = match text(plist, "settings.defaultSearchScope") {
         Some("topic") => Scope::Topic,
         Some("value") => Scope::Preview,
@@ -371,53 +374,83 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
         }
     }
 
-    // Rust shortcuts and variables are global. Import only Flutter's global entries,
-    // so a broker-scoped template never becomes visible on the wrong connection.
-    if let Some(raw) = text(plist, "shortcuts.items") {
-        if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) {
-            preferences.shortcuts = items
-                .iter()
-                .filter_map(|item| {
-                    if item
-                        .get("brokerIds")
-                        .and_then(Value::as_array)
-                        .is_some_and(|ids| !ids.is_empty())
-                    {
-                        return None;
-                    }
-                    Some(PublishDraft {
-                        topic: string_field(item, "topic")?.to_owned(),
-                        payload: string_field(item, "payload").unwrap_or("").to_owned(),
-                        qos: item.get("qos").and_then(Value::as_u64).unwrap_or(0).min(2) as u8,
-                        retained: item.get("retain").and_then(Value::as_bool).unwrap_or(false),
-                    })
+    // Each broker owns its copy. A deleted or unknown scope must never
+    // become a global shortcut or a substitution on an unrelated broker.
+    let scope = |item: &Value| -> Option<Vec<usize>> {
+        let ids = item.get("brokerIds")?;
+        if ids.as_array().is_some_and(Vec::is_empty) {
+            return None;
+        }
+        Some(
+            ids.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| {
+                    let name = broker_ids.get(id.as_str()?)?;
+                    preferences
+                        .brokers
+                        .iter()
+                        .position(|broker| &broker.name == name)
                 })
-                .collect();
+                .collect(),
+        )
+    };
+    let mut scoped_shortcuts = Vec::new();
+    let mut scoped_variables = Vec::new();
+    if let Some(raw) = text(plist, "shortcuts.items") {
+        let items: Vec<Value> = serde_json::from_str(raw).context("Invalid Flutter shortcuts")?;
+        for item in &items {
+            let Some(topic) = string_field(item, "topic") else {
+                continue;
+            };
+            let draft = PublishDraft {
+                topic: topic.to_owned(),
+                payload: string_field(item, "payload").unwrap_or("").to_owned(),
+                qos: item.get("qos").and_then(Value::as_u64).unwrap_or(0).min(2) as u8,
+                retained: item.get("retain").and_then(Value::as_bool).unwrap_or(false),
+            };
+            match scope(item) {
+                Some(indices) => scoped_shortcuts.push((indices, draft)),
+                None => preferences.shortcuts.push(draft),
+            }
         }
     }
     if let Some(raw) = text(plist, "variables.snapshot") {
-        if let Ok(snapshot) = serde_json::from_str::<Value>(raw) {
-            if let (Some(definitions), Some(values)) = (
-                snapshot.get("definitions").and_then(Value::as_array),
-                snapshot.get("values").and_then(Value::as_object),
-            ) {
-                for definition in definitions {
-                    if definition
-                        .get("brokerIds")
-                        .and_then(Value::as_array)
-                        .is_some_and(|ids| !ids.is_empty())
-                    {
-                        continue;
+        let snapshot: Value = serde_json::from_str(raw).context("Invalid Flutter variables")?;
+        if let (Some(defs), Some(values)) = (
+            snapshot.get("definitions").and_then(Value::as_array),
+            snapshot.get("values").and_then(Value::as_object),
+        ) {
+            for def in defs {
+                let Some(name) = string_field(def, "name") else {
+                    continue;
+                };
+                let Some(value) = values.get(name).and_then(Value::as_str) else {
+                    continue;
+                };
+                match scope(def) {
+                    Some(indices) => {
+                        scoped_variables.push((indices, name.to_owned(), value.to_owned()))
                     }
-                    if let Some(name) = string_field(definition, "name") {
-                        if let Some(value) = values.get(name).and_then(Value::as_str) {
-                            preferences
-                                .variables
-                                .insert(name.to_owned(), value.to_owned());
-                        }
+                    None => {
+                        preferences
+                            .variables
+                            .insert(name.to_owned(), value.to_owned());
                     }
                 }
             }
+        }
+    }
+    for (indices, draft) in scoped_shortcuts {
+        for index in indices {
+            preferences.brokers[index].shortcuts.push(draft.clone());
+        }
+    }
+    for (indices, name, value) in scoped_variables {
+        for index in indices {
+            preferences.brokers[index]
+                .variables
+                .insert(name.clone(), value.clone());
         }
     }
     for (id, name) in broker_ids {
@@ -546,6 +579,21 @@ mod tests {
     }
 
     #[test]
+    fn scoped_entries_follow_only_the_selected_broker() {
+        let plist = serde_json::json!({
+            "flutter.broker.profiles":serde_json::json!([{"id":"a","name":"First","host":"a.test"},{"id":"b","name":"Second","host":"b.test"}]).to_string(),
+            "flutter.shortcuts.items":serde_json::json!([{"brokerIds":["a"],"topic":"private"},{"brokerIds":[],"topic":"global"}]).to_string(),
+            "flutter.variables.snapshot":serde_json::json!({"definitions":[{"name":"serial","brokerIds":["a"]}],"values":{"serial":"001"}}).to_string()
+        });
+        let mut prefs = convert(&plist).unwrap().unwrap();
+        assert_eq!(prefs.visible_shortcuts().count(), 2);
+        assert_eq!(prefs.variable("serial").unwrap(), "001");
+        prefs.active = 1;
+        assert_eq!(prefs.visible_shortcuts().count(), 1);
+        assert!(prefs.variable("serial").is_none());
+    }
+
+    #[test]
     fn keeps_scoped_shortcuts_out_of_global_publish_actions() {
         let plist = serde_json::json!({
             "flutter.broker.profiles":"[]",
@@ -565,7 +613,9 @@ mod tests {
             "flutter.settings.themeMode":"light",
             "flutter.settings.language":"nl",
             "flutter.settings.rateIntervalMs":2500,
-            "flutter.settings.defaultSubscribeQos":2,
+            "flutter.settings.defaultSubscribeQos":"qos2",
+            "flutter.settings.defaultPublishQos":"lastUsed",
+            "flutter.settings.lastUsedQos":0,
             "flutter.settings.newSubscriptionHistoryEnabled":false,
             "flutter.settings.newSubscriptionHistoryRetention":75,
             "flutter.settings.jsonInlineArrayMaxItems": 4
@@ -576,6 +626,7 @@ mod tests {
         assert_eq!(imported.json_inline_array_max_items, 4);
         assert_eq!(imported.rate_interval_ms, 2500);
         assert_eq!(imported.subscribe_qos, 2);
+        assert_eq!(imported.default_publish_qos, 0);
         assert!(!imported.subscription_history);
         assert_eq!(imported.subscription_retention, 75);
         assert_eq!(imported.brokers.len(), 1);

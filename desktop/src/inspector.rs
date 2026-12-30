@@ -1169,11 +1169,12 @@ impl Workspace {
                             .max_w(px(312.0))
                             .max_h(px(320.0))
                             .scrollable(true);
-                        let shortcuts = &workspace.read(cx).preferences.shortcuts;
-                        if shortcuts.is_empty() {
+                        let prefs = &workspace.read(cx).preferences;
+                        let broker = prefs.active;
+                        if prefs.visible_shortcuts().next().is_none() {
                             menu = menu.label(tr("Use the star to save a shortcut"));
                         }
-                        for (index, draft) in shortcuts.iter().enumerate() {
+                        for (index, draft) in prefs.visible_shortcuts().enumerate() {
                             let topic = draft.topic.clone();
                             let preview = draft
                                 .payload
@@ -1233,8 +1234,13 @@ impl Workspace {
                                 ))
                                 .on_click(move |_, window, cx| {
                                     let _ = load_view.update(cx, |view, cx| {
-                                        if let Some(draft) =
-                                            view.preferences.shortcuts.get(index).cloned()
+                                        let draft = view
+                                            .preferences
+                                            .visible_shortcuts()
+                                            .nth(index)
+                                            .cloned();
+                                        if view.preferences.active == broker
+                                            && let Some(draft) = draft
                                         {
                                             view.load_draft(draft, window, cx);
                                         }
@@ -1262,7 +1268,7 @@ impl Workspace {
                         let draft = view.draft(cx);
                         let notification = if draft.topic.trim().is_empty() {
                             Notification::info(tr("Enter a topic to save this shortcut."))
-                        } else if view.preferences.shortcuts.contains(&draft) {
+                        } else if view.preferences.visible_shortcuts().any(|d| d == &draft) {
                             Notification::info(tr("This shortcut is already saved."))
                         } else {
                             view.preferences.shortcuts.push(draft);

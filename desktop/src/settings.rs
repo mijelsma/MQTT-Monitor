@@ -1990,6 +1990,8 @@ impl Workspace {
             .preferences
             .variables
             .iter()
+            .filter(|(key, _)| !self.preferences.broker().variables.contains_key(*key))
+            .chain(&self.preferences.broker().variables)
             .enumerate()
             .map(|(index, (key, value))| {
                 let edit_key = key.clone();
@@ -1997,7 +1999,11 @@ impl Workspace {
                 item_row(
                     theme,
                     key.clone(),
-                    value.clone(),
+                    if self.preferences.broker().variables.contains_key(key) {
+                        format!("{} · {}", self.preferences.broker().name, value)
+                    } else {
+                        value.clone()
+                    },
                     Button::new(("edit-variable", index))
                         .small()
                         .outline()
@@ -2008,7 +2014,14 @@ impl Workspace {
                     theme
                         .delete_button(("delete-variable", index), tr("Delete variable"))
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            view.preferences.variables.remove(&delete_key);
+                            let prefs = &mut view.preferences;
+                            if prefs.brokers[prefs.active]
+                                .variables
+                                .remove(&delete_key)
+                                .is_none()
+                            {
+                                prefs.variables.remove(&delete_key);
+                            }
                             view.save(cx);
                         })),
                 )
@@ -2020,9 +2033,11 @@ impl Workspace {
             .child(div().text_color(theme.secondary).child(tr(
                 "Insert ${name} into a publish topic or payload to use its value.",
             )))
-            .when(!self.preferences.variables.is_empty(), |pane| {
-                pane.child(theme.surface().children(rows))
-            })
+            .when(
+                !self.preferences.variables.is_empty()
+                    || !self.preferences.broker().variables.is_empty(),
+                |pane| pane.child(theme.surface().children(rows)),
+            )
             .child(
                 Button::new("add-variable")
                     .primary()
@@ -2036,7 +2051,7 @@ impl Workspace {
     }
 
     fn shortcuts_view(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
-        if self.preferences.shortcuts.is_empty() {
+        if self.preferences.visible_shortcuts().next().is_none() {
             return theme
                 .surface()
                 .p_4()
@@ -2050,15 +2065,23 @@ impl Workspace {
             .surface()
             .children(
                 self.preferences
-                    .shortcuts
-                    .iter()
+                    .visible_shortcuts()
                     .enumerate()
                     .map(|(index, draft)| {
                         let draft_to_load = draft.clone();
                         item_row(
                             theme,
                             draft.topic.clone(),
-                            format!("QoS {} · {} bytes", draft.qos, draft.payload.len()),
+                            format!(
+                                "{}QoS {} · {} bytes",
+                                if index >= self.preferences.shortcuts.len() {
+                                    format!("{} · ", self.preferences.broker().name)
+                                } else {
+                                    String::new()
+                                },
+                                draft.qos,
+                                draft.payload.len()
+                            ),
                             Button::new(("open-shortcut", index))
                                 .small()
                                 .outline()
@@ -2070,7 +2093,14 @@ impl Workspace {
                             theme
                                 .delete_button(("delete-shortcut", index), tr("Delete shortcut"))
                                 .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.preferences.shortcuts.remove(index);
+                                    let prefs = &mut view.preferences;
+                                    if index < prefs.shortcuts.len() {
+                                        prefs.shortcuts.remove(index);
+                                    } else {
+                                        prefs.brokers[prefs.active]
+                                            .shortcuts
+                                            .remove(index - prefs.shortcuts.len());
+                                    }
                                     view.save(cx);
                                 })),
                         )
@@ -2250,7 +2280,7 @@ impl Workspace {
     fn edit_variable(&mut self, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let value = key
             .as_ref()
-            .and_then(|key| self.preferences.variables.get(key))
+            .and_then(|key| self.preferences.variable(key))
             .cloned()
             .unwrap_or_default();
         self.editor = Some(Editor::Variable(VariableEditor {
@@ -2483,14 +2513,25 @@ impl Workspace {
                 );
                 ensure!(
                     editor.previous.as_ref() == Some(&key)
-                        || !self.preferences.variables.contains_key(&key),
+                        || self.preferences.variable(&key).is_none(),
                     tr("That variable name is already in use.")
                 );
                 let value = input_value(&editor.value, cx);
+                let prefs = &mut self.preferences;
+                let local = &mut prefs.brokers[prefs.active].variables;
+                let variables = if editor
+                    .previous
+                    .as_ref()
+                    .is_some_and(|k| local.contains_key(k))
+                {
+                    local
+                } else {
+                    &mut prefs.variables
+                };
                 if let Some(previous) = &editor.previous {
-                    self.preferences.variables.remove(previous);
+                    variables.remove(previous);
                 }
-                self.preferences.variables.insert(key, value);
+                variables.insert(key, value);
             }
             Some(Editor::Chart(editor)) => {
                 let topic = input_value(&editor.topic, cx).trim().to_owned();

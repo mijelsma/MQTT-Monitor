@@ -179,6 +179,8 @@ impl Workspace {
         );
         if duplicate.is_some() {
             broker.name.push_str(" copy");
+            broker.variables.clear();
+            broker.shortcuts.clear();
         } else if editing.is_none() {
             broker.name.clear();
         }
