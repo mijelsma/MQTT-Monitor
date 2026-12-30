@@ -4517,6 +4517,7 @@ dependencies = [
  "gpui_platform_ios",
  "hex",
  "keyring",
+ "libc",
  "mqtt-monitor",
  "reqwest",
  "ring",

@@ -24,6 +24,8 @@ mod settings;
 mod terminal;
 mod theme;
 mod topic_tree;
+#[cfg(any(target_os = "macos", windows))]
+mod updates;
 mod workspace;
 mod workspace_view;
 

@@ -391,11 +391,15 @@ impl Workspace {
     fn toolbar(&self, theme: Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let width = window.fully_visible_bounds().size.width.as_f32();
         let single = Self::single_pane(window);
+        #[cfg(any(target_os = "macos", windows))]
+        let available = self.update_state.available();
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let available = false;
         let reserved = if cfg!(target_os = "ios") {
             365.0
         } else {
             264.0
-        };
+        } + if available { 138. } else { 0. };
         let search_width = if single {
             (width - 124.0).max(0.0)
         } else {
@@ -747,6 +751,28 @@ impl Workspace {
                         view.navigate(Page::Dashboard, window, cx)
                     })),
             )
+            .when(available, |bar| {
+                bar.child(
+                    Button::new("update-available")
+                        .small()
+                        .primary()
+                        .rounded(px(7.))
+                        .label(if width < 820. {
+                            "↑"
+                        } else {
+                            tr("Update available")
+                        })
+                        .tooltip(tr("Update available"))
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.navigate(Page::Settings, window, cx);
+                            view.select_settings_section(
+                                crate::settings::SettingsSection::About,
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+            })
             .child(
                 toolbar_action(theme, "settings", IconName::Settings2, tr("Settings"), cx)
                     .on_click(

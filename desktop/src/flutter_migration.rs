@@ -135,6 +135,7 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
         .as_array()
         .context("Flutter broker profiles are not a list")?;
     let mut preferences = Preferences::default();
+    preferences.beta_updates = boolean(plist, "settings.trackBetaReleases").unwrap_or(false);
     preferences.language = match text(plist, "settings.language") {
         Some("nl") => crate::i18n::Language::Dutch,
         Some("en") => crate::i18n::Language::English,

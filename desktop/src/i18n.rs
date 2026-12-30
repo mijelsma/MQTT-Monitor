@@ -596,6 +596,29 @@ pub fn tr(english: &'static str) -> &'static str {
         "Password saved in the system vault. Enter a new value to replace it." => {
             "Wachtwoord in de systeemkluis. Typ een nieuw wachtwoord om het te vervangen."
         }
+        "Software updates" => "Software-updates",
+        "Updates are available in signed releases. This development build stays local." => {
+            "Updates zijn beschikbaar in ondertekende releases. Deze ontwikkelversie blijft lokaal."
+        }
+        "Check for a newer version." => "Zoek een nieuwere versie.",
+        "Check now" => "Nu controleren",
+        "Checking…" => "Controleren…",
+        "Up to date" => "Bijgewerkt",
+        "You are using the latest version." => "Je gebruikt de nieuwste versie.",
+        "Update available" => "Update beschikbaar",
+        "Download" => "Downloaden",
+        "Downloading and verifying…" => "Downloaden en controleren…",
+        "Ready to install" => "Klaar voor installatie",
+        "Install and restart" => "Installeren en herstarten",
+        "Update failed" => "Update mislukt",
+        "Try again" => "Opnieuw proberen",
+        "Release notes" => "Versienotities",
+        "Check at startup" => "Controleren bij opstarten",
+        "Ask before downloading or installing." => {
+            "Vraag toestemming voor downloaden en installeren."
+        }
+        "Include beta releases" => "Ook bètaversies",
+        "Also look for preview versions." => "Zoek ook naar testversies.",
         _ => english,
     }
 }

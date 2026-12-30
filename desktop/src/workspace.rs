@@ -32,6 +32,8 @@ pub enum Page {
 }
 
 pub struct Workspace {
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) update_state: crate::updates::State,
     pub page: Page,
     pub(crate) compact_inspector: bool,
     settings_origin: Page,
@@ -265,6 +267,8 @@ impl Workspace {
             monitor: Monitor::new(preferences.default_scope, preferences.default_match),
             inactive_monitors,
             connection_states: vec![ConnectionState::Disconnected; preferences.brokers.len()],
+            #[cfg(any(target_os = "macos", windows))]
+            update_state: Default::default(),
             panels: PanelMotion::new([detail, publish]),
             payload_bytes: preferences.default_payload_bytes,
             json_minified: preferences.json_minified,
@@ -355,6 +359,10 @@ impl Workspace {
                 }
             })
             .detach();
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if view.preferences.check_updates && !cfg!(test) {
+            view.check_updates(cx);
         }
         view.start_updates(cx);
         view
