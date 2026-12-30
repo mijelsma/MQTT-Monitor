@@ -289,6 +289,7 @@ pub fn tr(english: &'static str) -> &'static str {
         "Keep history" => "Historie bewaren",
         "Keep password" => "Wachtwoord behouden",
         "LATEST" => "NIEUWSTE",
+        "Lagoon" => "Lagune",
         "Language" => "Taal",
         "Last status" => "Vorige status",
         "Latest" => "Nieuwste",
@@ -346,6 +347,7 @@ pub fn tr(english: &'static str) -> &'static str {
         "No topics yet" => "Nog geen topics",
         "Not retained" => "Niet bewaard",
         "Numeric fields in the latest payload" => "Getallen in het laatste bericht",
+        "Obsidian" => "Obsidiaan",
         "Older message" => "Ouder bericht",
         "Only a short preview remains. The payload has aged out." => {
             "Alleen een fragment is nog beschikbaar. Het bericht is verlopen."
@@ -427,6 +429,7 @@ pub fn tr(english: &'static str) -> &'static str {
         }
         "Reverse comparison" => "Vergelijking omkeren",
         "Root CA certificate" => "CA-rootcertificaat",
+        "Rose" => "Roos",
         "Rows" => "Rijen",
         "Running session" => "Huidige sessie",
         "Sand" => "Zand",

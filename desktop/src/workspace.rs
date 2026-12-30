@@ -712,14 +712,14 @@ impl Workspace {
             colors.accent_foreground = palette.primary.into();
             colors.primary = palette.accent_fill.into();
             colors.primary_foreground = palette.on_accent.into();
-            colors.primary_hover = palette.accent.into();
+            colors.primary_hover = palette.accent_hover.into();
             colors.primary_active = palette.accent_fill.into();
             colors.button = palette.control.into();
             colors.button_hover = palette.selected.into();
             colors.button_active = palette.selected.into();
             colors.button_foreground = palette.primary.into();
             colors.button_primary = palette.accent_fill.into();
-            colors.button_primary_hover = palette.accent.into();
+            colors.button_primary_hover = palette.accent_hover.into();
             colors.button_primary_active = palette.accent_fill.into();
             colors.button_primary_foreground = palette.on_accent.into();
             colors.button_secondary = palette.control.into();

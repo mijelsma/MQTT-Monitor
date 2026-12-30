@@ -120,7 +120,7 @@ impl SettingsSection {
                 "update interval abonnement historie standaard qos subscription retention history zoeken snelheid statusbalk metingen rate sample size search filtering status bar graph"
             }
             Self::Interface => {
-                "language languages english nederlands dutch taal talen weergave thema donker licht systeem kleur opstarten verbinding animaties snelheid theme dark light system animation speed accent color colour graphite slate forest sand startup connect last disconnected default protocol"
+                "language languages english nederlands dutch taal talen weergave thema donker licht systeem kleur opstarten verbinding animaties snelheid theme dark light system animation speed accent color colour graphite grafiet obsidian obsidiaan slate leisteen iris lagoon lagune forest bos sand zand rose roos startup connect last disconnected default protocol"
             }
             Self::Topics => {
                 "rijhoogte pulsduur activiteit selectie topicboom density compact comfortable layout payload previews badges counts activity pulse duration selection"
@@ -302,6 +302,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .bg(theme.title_bar)
                     .border_b_1()
                     .border_color(theme.border)
                     .child(back)
@@ -772,30 +773,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let compact = window.viewport_size().width.as_f32() < 780.0;
-        let theme_choices = [
-            (ThemePreset::Graphite, tr("Graphite")),
-            (ThemePreset::Slate, tr("Slate")),
-            (ThemePreset::Forest, tr("Forest")),
-            (ThemePreset::Sand, tr("Sand")),
-        ];
         let modes = [
             (Appearance::System, tr("System"), IconName::Frame),
             (Appearance::Light, tr("Light"), IconName::Sun),
             (Appearance::Dark, tr("Dark"), IconName::Moon),
-        ];
-        let colors = [
-            (tr("Blue"), 0x3B82F6),
-            (tr("Sky"), 0x0EA5E9),
-            (tr("Cyan"), 0x06B6D4),
-            (tr("Teal"), 0x14B8A6),
-            (tr("Emerald"), 0x10B981),
-            (tr("Green"), 0x22C55E),
-            ("Amber", 0xF59E0B),
-            (tr("Orange"), 0xF97316),
-            (tr("Red"), 0xEF4444),
-            (tr("Pink"), 0xEC4899),
-            ("Violet", 0x8B5CF6),
-            ("Indigo", 0x6366F1),
         ];
         let dark = Palette::dark(self.preferences.appearance, window.appearance());
         div()
@@ -816,76 +797,51 @@ impl Workspace {
                 }))
             ).when(compact, |row| row.flex_col().items_start())))
             .child(section_title(theme, tr("Color theme")))
-            .children(
-                theme_choices
-                    .chunks(if compact { 2 } else { 4 })
-                    .map(|row| {
-                        div()
-                            .flex()
-                            .gap_2()
-                            .children(row.iter().copied().map(|(preset, name)| {
-                                let preview =
-                                    Palette::new(dark, self.preferences.accent_color, preset);
-                                let active = self.preferences.theme_preset == preset;
-                                Button::new(("theme-preset", preset as usize))
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h(px(104.0))
-                                    .px_2p5()
-                                    .flex_col()
-                                    .map(|mut button| {
-                                        button.style().align_items =
-                                            Some(gpui_kit::AlignItems::Stretch);
-                                        button
-                                    })
-                                    .cursor_pointer()
-                                    .rounded(px(9.0))
-                                    .border_1()
-                                    .border_color(if active { theme.accent } else { theme.border })
-                                    .bg(theme.surface)
-                                    .custom(
-                                        ButtonCustomVariant::new(cx)
-                                            .color(theme.surface.into())
-                                            .hover(theme.control.into())
-                                            .active(theme.selected.into())
-                                            .foreground(theme.primary.into()),
-                                    )
-                                    .child(
-                                        div()
-                                            .w_full()
-                                            .min_w_0()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_2()
-                                            .child(theme_thumbnail(preview))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_between()
-                                                    .gap_1()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(theme.primary)
-                                                    .child(name)
-                                                    .when(active, |row| {
-                                                        row.child(
-                                                            theme
-                                                                .icon(
-                                                                    IconName::CircleCheck,
-                                                                    theme.accent,
-                                                                )
-                                                                .size(px(15.0)),
-                                                        )
-                                                    }),
-                                            ),
-                                    )
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.preferences.theme_preset = preset;
-                                        view.update_theme(window, cx);
-                                        view.save(cx);
-                                    }))
-                            }))
-                    }),
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .children(ThemePreset::ALL.chunks(if compact { 2 } else { 4 }).map(|row| {
+                        div().flex().gap_2().children(row.iter().copied().map(|preset| {
+                            let preview = Palette::new(dark, self.preferences.accent_color, preset);
+                            let active = self.preferences.theme_preset == preset;
+                            theme
+                                .edit_target(("theme-preset", preset as usize), tr(preset.name()))
+                                .debug_selector(move || preset.name().into())
+                                .selected(active)
+                                .flex_1()
+                                .min_w_0()
+                                .flex_col()
+                                .overflow_hidden()
+                                .rounded(px(9.0))
+                                .border_1()
+                                .border_color(if active { theme.accent } else { theme.border })
+                                .bg(if active { theme.selected } else { theme.surface })
+                                .child(theme_thumbnail(preview))
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .h(px(30.0))
+                                        .px_2()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(if active { theme.accent } else { theme.primary })
+                                        .child(tr(preset.name()))
+                                        .when(active, |row| {
+                                            row.child(theme.icon(IconName::Check, theme.accent).size(px(15.0)))
+                                        }),
+                                )
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.preferences.theme_preset = preset;
+                                    view.update_theme(window, cx);
+                                    view.save(cx);
+                                }))
+                        }))
+                    })),
             )
             .child(
                 theme
@@ -922,7 +878,7 @@ impl Workspace {
                             .w(px(if compact { 175.0 } else { 348.0 }))
                             .justify_end()
                             .gap(px(5.0))
-                            .children(colors.into_iter().map(|(name, value)| {
+                            .children(crate::theme::ACCENTS.into_iter().map(|(name, value)| {
                                 let color = rgb(value);
                                 let active = self.preferences.accent_color == value;
                                 Button::new(("accent-choice", value as usize))
@@ -930,7 +886,7 @@ impl Workspace {
                                     .size(px(24.0))
                                     .flex_shrink_0()
                                     .rounded(px(6.0))
-                                    .tooltip(name)
+                                    .tooltip(tr(name))
                                     .border_1()
                                     .border_color(if active {
                                         Hsla::from(theme.primary)
@@ -2433,15 +2389,16 @@ fn input_value(state: &Entity<InputState>, cx: &App) -> String {
 }
 
 fn theme_thumbnail(preview: Palette) -> gpui_kit::Div {
-    let line = |width, color| div().w(px(width)).h(px(3.0)).rounded_full().bg(color);
+    use gpui_kit::relative;
+    let line = |width, color| div().w(relative(width)).h(px(3.0)).rounded_full().bg(color);
     div()
         .w_full()
-        .h(px(61.0))
+        .h(px(62.0))
+        .flex_shrink_0()
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(5.0))
-        .border_1()
+        .border_b_1()
         .border_color(preview.border)
         .bg(preview.background)
         .child(
@@ -2450,10 +2407,17 @@ fn theme_thumbnail(preview: Palette) -> gpui_kit::Div {
                 .flex()
                 .items_center()
                 .flex_shrink_0()
-                .gap(px(3.0))
-                .px_1p5()
+                .justify_between()
+                .px_2()
                 .bg(preview.title_bar)
-                .children((0..3).map(|_| div().size(px(3.0)).rounded_full().bg(preview.muted))),
+                .child(
+                    div()
+                        .w(relative(0.42))
+                        .h(px(7.))
+                        .rounded(px(2.))
+                        .bg(preview.input),
+                )
+                .child(div().size(px(4.)).rounded_full().bg(preview.success)),
         )
         .child(
             div()
@@ -2461,18 +2425,28 @@ fn theme_thumbnail(preview: Palette) -> gpui_kit::Div {
                 .flex_1()
                 .child(
                     div()
-                        .w(gpui_kit::relative(0.37))
-                        .min_w(px(26.0))
+                        .w(relative(0.39))
                         .p_1p5()
                         .flex()
                         .flex_col()
+                        .justify_center()
                         .gap_1()
                         .bg(preview.pane)
                         .border_r_1()
                         .border_color(preview.border)
-                        .child(line(19.0, preview.secondary))
-                        .child(line(14.0, preview.accent))
-                        .child(line(17.0, preview.muted)),
+                        .child(line(0.68, preview.secondary))
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(10.))
+                                .flex()
+                                .items_center()
+                                .px_1()
+                                .rounded(px(2.))
+                                .bg(preview.selected)
+                                .child(line(0.78, preview.accent)),
+                        )
+                        .child(line(0.5, preview.muted)),
                 )
                 .child(
                     div()
@@ -2480,16 +2454,17 @@ fn theme_thumbnail(preview: Palette) -> gpui_kit::Div {
                         .m_1p5()
                         .flex_1()
                         .p_1p5()
-                        .rounded(px(3.0))
+                        .rounded(px(4.0))
                         .border_1()
                         .border_color(preview.border)
                         .bg(preview.surface)
                         .flex()
                         .flex_col()
+                        .justify_center()
                         .gap_1()
-                        .child(line(23.0, preview.accent))
-                        .child(line(30.0, preview.muted))
-                        .child(line(17.0, preview.muted)),
+                        .child(line(0.55, preview.primary))
+                        .child(line(0.85, preview.accent))
+                        .child(line(0.38, preview.muted)),
                 ),
         )
 }
@@ -2711,6 +2686,47 @@ mod tests {
             assert!(widest > px(24.0));
             for label in choices {
                 assert_eq!(width(cx, label), widest, "{label}");
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn theme_picker_preserves_the_accent_in_both_layouts(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{AppContext, base::Root, size};
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let prefs = Preferences {
+                    accent_color: 0xF97316,
+                    startup_connection: StartupConnection::Disconnected,
+                    ..Default::default()
+                };
+                let mut view = Workspace::from_preferences(window, cx, None, prefs, None);
+                view.page = Page::Settings;
+                view.section = SettingsSection::Interface;
+                view
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        for (width, columns) in [(1000., 4), (620., 2)] {
+            cx.simulate_resize(size(px(width), px(900.)));
+            let mut first_y = None;
+            for (index, preset) in ThemePreset::ALL.into_iter().enumerate() {
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                let bounds = cx.debug_bounds(preset.name()).unwrap();
+                assert!(bounds.size.width > px(110.) && bounds.size.height >= px(92.));
+                assert_eq!(
+                    bounds.origin.y == *first_y.get_or_insert(bounds.origin.y),
+                    index < columns
+                );
+                cx.simulate_click(bounds.center(), Default::default());
+                workspace.read_with(cx, |view, _| {
+                    assert!(view.preferences.theme_preset == preset);
+                    assert_eq!(view.preferences.accent_color, 0xF97316);
+                });
             }
         }
     }

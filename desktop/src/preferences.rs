@@ -209,6 +209,10 @@ pub enum ThemePreset {
     Slate,
     Forest,
     Sand,
+    Obsidian,
+    Iris,
+    Lagoon,
+    Rose,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
