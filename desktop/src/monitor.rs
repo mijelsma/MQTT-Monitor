@@ -38,6 +38,7 @@ pub struct Monitor {
     rate_history: VecDeque<(Instant, u64)>,
     pub session: Option<Arc<MonitorSession>>,
     expansion: Expansion,
+    pending_reveal: Option<u32>,
     filtered_expansion: Expansion,
     outline_epoch: u64,
     presented_epoch: Option<u64>,
@@ -177,6 +178,7 @@ impl Monitor {
             rate_history: VecDeque::new(),
             session: None,
             expansion: Expansion::default(),
+            pending_reveal: None,
             filtered_expansion: Expansion::new(true),
             outline_epoch: 0,
             presented_epoch: None,
@@ -227,6 +229,7 @@ impl Monitor {
     pub fn select(&mut self, id: Option<u32>) {
         if self.selected != id {
             self.selected = id;
+            self.pending_reveal = None;
             self.selected_path = None;
             self.detail = None;
             self.history = None;
@@ -237,6 +240,28 @@ impl Monitor {
     pub fn select_history(&mut self, sequence: Option<u64>) {
         self.history_sequence = sequence;
         self.historical = None;
+    }
+
+    pub fn reveal(&mut self, id: u32, ancestors: &[u32]) {
+        self.query.clear();
+        for ancestor in ancestors {
+            if self.expansion.all {
+                self.expansion.exceptions.remove(ancestor);
+            } else {
+                self.expansion.exceptions.insert(*ancestor);
+            }
+        }
+        self.select(Some(id));
+        self.restart_outline();
+        self.pending_reveal = Some(id);
+    }
+
+    pub fn take_reveal_index(&mut self) -> Option<usize> {
+        if self.presented_epoch != Some(self.outline_epoch) {
+            return None;
+        }
+        let id = self.pending_reveal.take()?;
+        self.outline.iter().position(|row| row.id == id)
     }
 
     pub fn toggle_branch(&mut self, id: u32) {

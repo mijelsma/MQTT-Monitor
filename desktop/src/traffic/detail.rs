@@ -90,11 +90,11 @@ fn stamp(ms: u64) -> String {
 
 impl Workspace {
     fn open_observed_topic(&mut self, path: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self
+        let Some(chain) = self
             .monitor
             .session
             .as_ref()
-            .and_then(|s| s.traffic_topic_id(path))
+            .and_then(|s| s.traffic_topic_chain(path))
         else {
             self.report(
                 t("Topic no longer available.", "Topic niet meer beschikbaar.").into(),
@@ -106,7 +106,14 @@ impl Workspace {
         self.navigate(Page::Monitor, w, cx);
         self.close_terminal(w, cx);
         self.reset_message_history();
-        self.monitor.select(Some(id));
+        let Some((&id, ancestors)) = chain.split_last() else {
+            return;
+        };
+        self.monitor.reveal(id, ancestors);
+        if !self.search.read(cx).value().is_empty() {
+            self.search
+                .update(cx, |input, cx| input.set_value("", w, cx));
+        }
         self.tree_cursor = Some(id);
         self.compact_inspector = Self::single_pane(w);
         self.sync_open_topic();

@@ -208,12 +208,13 @@ impl MonitorSession {
             .set_retention(seconds);
     }
 
-    pub fn traffic_topic_id(&self, path: &str) -> Option<u32> {
+    /// Resolve all topic levels under one lock, including the requested node.
+    pub fn traffic_topic_chain(&self, path: &str) -> Option<Vec<u32>> {
         self.state
             .lock()
             .expect("session state lock")
             .topics
-            .traffic_topic_id(path)
+            .traffic_topic_chain(path)
     }
 
     pub fn browse_window(

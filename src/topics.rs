@@ -465,10 +465,14 @@ impl TopicStore {
         self.traffic.read(query, paths)
     }
 
-    pub(crate) fn traffic_topic_id(&self, path: &str) -> Option<NodeId> {
-        path.split('/').try_fold(0, |id, level| {
-            self.nodes[id as usize].children.get(level).copied()
-        })
+    pub(crate) fn traffic_topic_chain(&self, path: &str) -> Option<Vec<NodeId>> {
+        let mut chain = Vec::new();
+        let mut id = 0;
+        for level in path.split('/') {
+            id = *self.nodes[id as usize].children.get(level)?;
+            chain.push(id);
+        }
+        Some(chain)
     }
 
     fn topic_node(&mut self, topic: &str) -> Option<NodeId> {

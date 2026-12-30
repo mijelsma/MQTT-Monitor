@@ -481,6 +481,11 @@ impl Workspace {
                             view.monitor.rate_interval =
                                 Duration::from_millis(view.preferences.rate_interval_ms);
                             changed |= view.monitor.apply(result);
+                            if let Some(index) = view.monitor.take_reveal_index() {
+                                view.tree_scroll
+                                    .scroll_to_item(index, ScrollStrategy::Center);
+                                view.refresh_monitor();
+                            }
                             if view.message_history_open {
                                 view.update_history_browser(before, cx);
                             }

@@ -782,14 +782,17 @@ mod tests {
         let mut store = TopicStore::default();
         store.traffic.set_retention(60);
         store.ingest("a//b", Bytes::from_static(b"test"), AtLeastOnce, false);
-        assert!(store.traffic_topic_id("a/").is_some());
+        let chain = store.traffic_topic_chain("a//b").unwrap();
+        assert_eq!(chain.len(), 3);
+        assert_eq!(store.topic_path(chain[1]).as_deref(), Some("a/"));
+        assert!(store.traffic_topic_chain("a/b").is_none());
         let q = TrafficQuery {
             window_secs: 60,
             ..Default::default()
         };
         let snapshot = store.traffic_read(&q).analyze(&q);
         assert_eq!(snapshot.rows[0].last_sequence, 1);
-        assert_eq!(snapshot.rows[0].id, store.traffic_topic_id("a//b").unwrap());
+        assert_eq!(snapshot.rows[0].id, chain[2]);
         store.clear();
         assert!(store.traffic_read(&q).analyze(&q).rows.is_empty());
         assert_eq!(store.traffic.retention, 60);
