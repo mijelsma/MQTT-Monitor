@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 mod broker;
 mod item_limit;
 
@@ -47,80 +48,84 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    const GROUPS: [(&'static str, &'static [Self]); 3] = [
-        (
-            "Workspace",
-            &[
-                Self::Interface,
-                Self::Topics,
-                Self::Inspector,
-                Self::Monitoring,
-            ],
-        ),
-        (
-            "MQTT",
-            &[
-                Self::Brokers,
-                Self::Dashboard,
-                Self::Variables,
-                Self::Shortcuts,
-            ],
-        ),
-        ("Application", &[Self::Advanced, Self::About]),
-    ];
+    fn groups() -> [(&'static str, &'static [Self]); 3] {
+        [
+            (
+                tr("Workspace"),
+                &[
+                    Self::Interface,
+                    Self::Topics,
+                    Self::Inspector,
+                    Self::Monitoring,
+                ],
+            ),
+            (
+                "MQTT",
+                &[
+                    Self::Brokers,
+                    Self::Dashboard,
+                    Self::Variables,
+                    Self::Shortcuts,
+                ],
+            ),
+            (tr("Application"), &[Self::Advanced, Self::About]),
+        ]
+    }
 
     fn title(self) -> &'static str {
         match self {
             Self::Brokers => "Brokers",
             Self::Dashboard => "Dashboard",
-            Self::Variables => "Variables",
-            Self::Shortcuts => "Publishing",
+            Self::Variables => tr("Variables"),
+            Self::Shortcuts => tr("Publishing"),
             Self::Monitoring => "Monitoring",
-            Self::Interface => "Appearance",
-            Self::Topics => "Topic Tree",
+            Self::Interface => tr("Appearance"),
+            Self::Topics => tr("Topic Tree"),
             Self::Inspector => "Inspector",
-            Self::Advanced => "Advanced",
-            Self::About => "About",
+            Self::Advanced => tr("Advanced"),
+            Self::About => tr("About"),
         }
     }
 
     fn description(self) -> &'static str {
         match self {
-            Self::Brokers => "Manage groups, connections, protocols and topic filters.",
-            Self::Dashboard => "Manage charts for the selected broker.",
-            Self::Variables => "Reuse values in publish topics and payloads.",
-            Self::Shortcuts => "Choose publish defaults and manage your saved shortcuts.",
+            Self::Brokers => tr("Manage groups, connections, protocols and topic filters."),
+            Self::Dashboard => tr("Manage charts for the selected broker."),
+            Self::Variables => tr("Reuse values in publish topics and payloads."),
+            Self::Shortcuts => tr("Choose publish defaults and manage your saved shortcuts."),
             Self::Monitoring => {
-                "Configure traffic indicators and how the monitor searches messages."
+                tr("Configure traffic indicators and how the monitor searches messages.")
             }
-            Self::Interface => "Set the theme, accent and motion across the app.",
-            Self::Topics => "Choose how topics look and respond to incoming messages.",
-            Self::Inspector => "Choose defaults for payloads, the terminal and startup panels.",
-            Self::Advanced => "Inspect the local runtime and storage.",
-            Self::About => "MQTT Monitor for desktop.",
+            Self::Interface => tr("Set the language, theme, accent and motion across the app."),
+            Self::Topics => tr("Choose how topics look and respond to incoming messages."),
+            Self::Inspector => tr("Choose defaults for payloads, the terminal and startup panels."),
+            Self::Advanced => tr("Inspect the local runtime and storage."),
+            Self::About => tr("MQTT Monitor for desktop."),
         }
     }
 
     fn matches(self, query: &str) -> bool {
         let keywords = match self {
             Self::Brokers => {
-                "group groups connection host port subscription protocol mqtt qos add tls ssl security authentication username password certificate client id history"
+                "verbinding groepen abonnement wachtwoord beveiliging group groups connection host port subscription protocol mqtt qos add tls ssl security authentication username password certificate client id history"
             }
             Self::Dashboard => "charts graphs visualizations layout",
             Self::Variables => "variables interpolation placeholders templates",
             Self::Shortcuts => "publish drafts shortcuts default qos",
-            Self::Monitoring => "rate sample size search filtering status bar graph",
+            Self::Monitoring => {
+                "zoeken snelheid statusbalk metingen rate sample size search filtering status bar graph"
+            }
             Self::Interface => {
-                "theme dark light system animation speed accent color colour graphite slate forest sand startup connect last disconnected default protocol"
+                "language languages english nederlands dutch taal talen weergave thema donker licht systeem kleur opstarten verbinding animaties snelheid theme dark light system animation speed accent color colour graphite slate forest sand startup connect last disconnected default protocol"
             }
             Self::Topics => {
-                "density compact comfortable layout payload previews badges counts activity pulse duration selection"
+                "rijhoogte pulsduur activiteit selectie topicboom density compact comfortable layout payload previews badges counts activity pulse duration selection"
             }
             Self::Inspector => {
-                "panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json inline arrays max items per array limit line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
+                "bericht historie opmaak regels afbreken standaard regelnummers panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json inline arrays max items per array limit line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
             }
             Self::Advanced => {
-                "memory storage history buffer advanced runtime diagnostics flutter migration import"
+                "opslag geheugen instellingenbestand importeren memory storage history buffer advanced runtime diagnostics flutter migration import"
             }
             Self::About => "version license about",
         };
@@ -185,7 +190,7 @@ impl Workspace {
             .value()
             .trim()
             .to_ascii_lowercase();
-        let groups = SettingsSection::GROUPS
+        let groups = SettingsSection::groups()
             .into_iter()
             .filter_map(|(label, sections)| {
                 let items = sections
@@ -232,7 +237,7 @@ impl Workspace {
                 })
                 .child(self.settings_panel(theme, window, cx))
         } else {
-            let results = SettingsSection::GROUPS
+            let results = SettingsSection::groups()
                 .into_iter()
                 .flat_map(|(_, sections)| sections)
                 .copied()
@@ -244,14 +249,14 @@ impl Workspace {
                 .gap_4()
                 .child(Self::settings_heading(
                     if results.is_empty() {
-                        "No matching settings"
+                        tr("No matching settings")
                     } else {
-                        "Search results"
+                        tr("Search results")
                     },
                     if results.is_empty() {
-                        "Try a different search term."
+                        tr("Try a different search term.")
                     } else {
-                        "Choose a section to see its settings."
+                        tr("Choose a section to see its settings.")
                     },
                     theme,
                 ))
@@ -274,7 +279,7 @@ impl Workspace {
                 Page::Monitor | Page::Settings => "Monitor",
             })
             .text_color(theme.secondary)
-            .tooltip("Leave settings")
+            .tooltip(tr("Leave settings"))
             .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx)));
         div()
             .size_full()
@@ -293,7 +298,11 @@ impl Workspace {
                     .child(back)
                     .child(div().w(px(1.0)).h(px(17.0)).bg(theme.border))
                     .when(!single, |bar| {
-                        bar.child(div().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                        bar.child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(tr("Settings")),
+                        )
                     })
                     .when(single, |bar| {
                         let view = cx.entity().downgrade();
@@ -304,7 +313,7 @@ impl Workspace {
                                 .icon(IconName::ChevronDown)
                                 .label(selected.title())
                                 .dropdown_menu(move |mut menu, _, _| {
-                                    for (label, sections) in SettingsSection::GROUPS {
+                                    for (label, sections) in SettingsSection::groups() {
                                         menu = menu.label(label);
                                         for &section in sections {
                                             let view = view.clone();
@@ -527,7 +536,7 @@ impl Workspace {
                             .text_size(px(10.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.secondary)
-                            .child(group.unwrap_or_else(|| "Ungrouped".into()))
+                            .child(group.unwrap_or_else(|| tr("Ungrouped").into()))
                             .into_any_element(),
                     );
                 }
@@ -539,7 +548,9 @@ impl Workspace {
                         .is_some_and(crate::monitor::Monitor::active);
                     let connection = self
                         .broker_monitor(index)
-                        .map_or("Disconnected", |monitor| state_name(monitor.connection()));
+                        .map_or(tr("Disconnected"), |monitor| {
+                            state_name(monitor.connection())
+                        });
                     let status_color = if connected {
                         theme.success
                     } else {
@@ -558,7 +569,7 @@ impl Workspace {
                             theme
                                 .edit_target(
                                     ("broker-profile", index),
-                                    format!("Edit {}", broker.name),
+                                    crate::i18n::localized!("Edit {}", "{} bewerken", broker.name),
                                 )
                                 .debug_selector(|| format!("mqtt-broker-profile-{index}"))
                                 .flex_1()
@@ -630,7 +641,7 @@ impl Workspace {
                                         ),
                                 )
                                 .when(active, |target| {
-                                    target.child(theme.badge("Viewing", theme.accent))
+                                    target.child(theme.badge(tr("Viewing"), theme.accent))
                                 }),
                         )
                         .when(!active, |row| {
@@ -639,7 +650,7 @@ impl Workspace {
                                     .small()
                                     .ghost()
                                     .icon(IconName::ArrowRight)
-                                    .tooltip("View this broker's topics")
+                                    .tooltip(tr("View this broker's topics"))
                                     .text_color(theme.accent)
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.choose_broker(index, cx)
@@ -663,9 +674,9 @@ impl Workspace {
                                     MonitorIcon::Connect
                                 })
                                 .tooltip(if connected {
-                                    "Disconnect broker"
+                                    tr("Disconnect broker")
                                 } else {
-                                    "Connect broker"
+                                    tr("Connect broker")
                                 })
                                 .text_color(if connected {
                                     theme.secondary
@@ -685,14 +696,14 @@ impl Workspace {
                                 .small()
                                 .ghost()
                                 .icon(IconName::Copy)
-                                .tooltip("Duplicate broker")
+                                .tooltip(tr("Duplicate broker"))
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     view.edit_broker(None, Some(index), window, cx)
                                 })),
                         )
                         .child(
                             theme
-                                .delete_button(("delete-broker", index), "Delete broker")
+                                .delete_button(("delete-broker", index), tr("Delete broker"))
                                 .when(self.preferences.brokers.len() == 1, |button| {
                                     button.text_color(theme.muted)
                                 })
@@ -703,8 +714,8 @@ impl Workspace {
                                         let workspace = workspace.clone();
                                         dialog
                                             .confirm()
-                                            .title("Delete this broker profile?")
-                                            .ok_text("Delete")
+                                            .title(tr("Delete this broker profile?"))
+                                            .ok_text(tr("Delete"))
                                             .ok_variant(ButtonVariant::Danger)
                                             .on_ok(move |_, _, cx| {
                                                 let _ = workspace.update(cx, |view, cx| {
@@ -732,13 +743,13 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(section_title(theme, "Saved profiles"))
+                    .child(section_title(theme, tr("Saved profiles")))
                     .child(
                         Button::new("add-broker")
                             .primary()
                             .small()
                             .icon(IconName::Plus)
-                            .label("Add broker")
+                            .label(tr("Add broker"))
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.edit_broker(None, None, window, cx)
                             })),
@@ -756,27 +767,27 @@ impl Workspace {
     ) -> AnyElement {
         let compact = window.viewport_size().width.as_f32() < 780.0;
         let theme_choices = [
-            (ThemePreset::Graphite, "Graphite"),
-            (ThemePreset::Slate, "Slate"),
-            (ThemePreset::Forest, "Forest"),
-            (ThemePreset::Sand, "Sand"),
+            (ThemePreset::Graphite, tr("Graphite")),
+            (ThemePreset::Slate, tr("Slate")),
+            (ThemePreset::Forest, tr("Forest")),
+            (ThemePreset::Sand, tr("Sand")),
         ];
         let modes = [
-            (Appearance::System, "System", IconName::Frame),
-            (Appearance::Light, "Light", IconName::Sun),
-            (Appearance::Dark, "Dark", IconName::Moon),
+            (Appearance::System, tr("System"), IconName::Frame),
+            (Appearance::Light, tr("Light"), IconName::Sun),
+            (Appearance::Dark, tr("Dark"), IconName::Moon),
         ];
         let colors = [
-            ("Blue", 0x3B82F6),
-            ("Sky", 0x0EA5E9),
-            ("Cyan", 0x06B6D4),
-            ("Teal", 0x14B8A6),
-            ("Emerald", 0x10B981),
-            ("Green", 0x22C55E),
+            (tr("Blue"), 0x3B82F6),
+            (tr("Sky"), 0x0EA5E9),
+            (tr("Cyan"), 0x06B6D4),
+            (tr("Teal"), 0x14B8A6),
+            (tr("Emerald"), 0x10B981),
+            (tr("Green"), 0x22C55E),
             ("Amber", 0xF59E0B),
-            ("Orange", 0xF97316),
-            ("Red", 0xEF4444),
-            ("Pink", 0xEC4899),
+            (tr("Orange"), 0xF97316),
+            (tr("Red"), 0xEF4444),
+            (tr("Pink"), 0xEC4899),
             ("Violet", 0x8B5CF6),
             ("Indigo", 0x6366F1),
         ];
@@ -785,7 +796,20 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "Color theme"))
+            .child(section_title(theme, tr("Language")))
+            .child(theme.surface().child(setting_row(
+                theme, tr("Display language"), tr("Changes apply immediately."),
+                choice_group([
+                    (crate::i18n::Language::System, tr("System")),
+                    (crate::i18n::Language::English, "English"),
+                    (crate::i18n::Language::Dutch, "Nederlands"),
+                ].map(|(language, label)| {
+                    appearance_choice(("language",language as usize), label, self.preferences.language == language, theme, cx)
+                    .debug_selector(move ||format!("mqtt-language-{language:?}"))
+                    .on_click(cx.listener(move |view,_,window,cx| view.change_language(language,window,cx)))
+                }))
+            ).when(compact, |row| row.flex_col().items_start())))
+            .child(section_title(theme, tr("Color theme")))
             .children(
                 theme_choices
                     .chunks(if compact { 2 } else { 4 })
@@ -862,8 +886,8 @@ impl Workspace {
                     .surface()
                     .child(setting_row(
                         theme,
-                        "Theme mode",
-                        "Follow your system or choose light or dark.",
+                        tr("Theme mode"),
+                        tr("Follow your system or choose light or dark."),
                         choice_group(modes.map(|(mode, label, icon)| {
                             appearance_choice(
                                 ("appearance-choice", mode as usize),
@@ -884,8 +908,8 @@ impl Workspace {
                     ))
                     .child(setting_row(
                         theme,
-                        "Accent color",
-                        "Applied to controls, selections and pulses.",
+                        tr("Accent color"),
+                        tr("Applied to controls, selections and pulses."),
                         div()
                             .flex()
                             .flex_wrap()
@@ -924,7 +948,7 @@ impl Workspace {
                             })),
                     )),
             )
-            .child(section_title(theme, "Connection at startup"))
+            .child(section_title(theme, tr("Connection at startup")))
             .child(
                 theme
                     .surface()
@@ -935,7 +959,7 @@ impl Workspace {
                             .flex_col()
                             .gap_3()
                             .child(div().text_size(px(12.0)).text_color(theme.secondary).child(
-                                "Choose which broker connections to open when the app starts.",
+                                tr("Choose which broker connections to open when the app starts."),
                             ))
                             .children(
                                 StartupConnection::ALL
@@ -947,14 +971,14 @@ impl Workspace {
                                                     self.preferences.startup_connection == mode;
                                                 let (icon, description) = match mode {
                                                     StartupConnection::Connect => {
-                                                        (MonitorIcon::Connect, "Selected broker")
+                                                        (MonitorIcon::Connect, tr("Selected broker"))
                                                     }
                                                     StartupConnection::Last => (
                                                         MonitorIcon::History,
-                                                        "Previous connections",
+                                                        tr("Previous connections"),
                                                     ),
                                                     StartupConnection::Disconnected => {
-                                                        (MonitorIcon::Disconnect, "Start offline")
+                                                        (MonitorIcon::Disconnect, tr("Start offline"))
                                                     }
                                                 };
                                                 Button::new(("startup-connection", mode as usize))
@@ -1041,8 +1065,8 @@ impl Workspace {
                     )
                     .child(setting_row(
                         theme,
-                        "Default broker protocol",
-                        "Used when you add a new broker profile.",
+                        tr("Default broker protocol"),
+                        tr("Used when you add a new broker profile."),
                         choice_group([(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].map(
                             |(mqtt5, label)| {
                                 appearance_choice(
@@ -1062,15 +1086,15 @@ impl Workspace {
                         )),
                     )),
             )
-            .child(section_title(theme, "Motion"))
+            .child(section_title(theme, tr("Motion")))
             .child(
                 theme
                     .surface()
                     .child(Self::toggle(
                         theme,
                         "motion",
-                        "Interface animations",
-                        "Animate topic disclosure and inspector transitions.",
+                        tr("Interface animations"),
+                        tr("Animate topic disclosure and inspector transitions."),
                         self.preferences.animations,
                         |prefs, checked| prefs.animations = checked,
                         cx,
@@ -1078,8 +1102,8 @@ impl Workspace {
                     .when(self.preferences.animations, |card| {
                         card.child(setting_row(
                             theme,
-                            "Animation speed",
-                            "Adjust the speed of inspector transitions.",
+                            tr("Animation speed"),
+                            tr("Adjust the speed of inspector transitions."),
                             div()
                                 .w(px(150.0))
                                 .flex()
@@ -1098,15 +1122,15 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "Rows"))
+            .child(section_title(theme, tr("Rows")))
             .child(
                 theme
                     .surface()
                     .child(setting_row(
                         theme,
-                        "Display density",
-                        "Choose how much space each topic row uses.",
-                        choice_group([(false, "Comfortable"), (true, "Compact")].map(
+                        tr("Display density"),
+                        tr("Choose how much space each topic row uses."),
+                        choice_group([(false, tr("Comfortable")), (true, "Compact")].map(
                             |(compact, label)| {
                                 appearance_choice(
                                     ("density", usize::from(compact)),
@@ -1128,8 +1152,8 @@ impl Workspace {
                     .child(Self::toggle(
                         theme,
                         "previews",
-                        "Payload previews",
-                        "Show the latest value next to each topic.",
+                        tr("Payload previews"),
+                        tr("Show the latest value next to each topic."),
                         self.preferences.show_previews,
                         |prefs, checked| prefs.show_previews = checked,
                         cx,
@@ -1137,8 +1161,8 @@ impl Workspace {
                     .child(Self::toggle(
                         theme,
                         "counts",
-                        "Topic and message counts",
-                        "Show count badges on the tree.",
+                        tr("Topic and message counts"),
+                        tr("Show count badges on the tree."),
                         self.preferences.show_counts,
                         |prefs, checked| prefs.show_counts = checked,
                         cx,
@@ -1146,22 +1170,22 @@ impl Workspace {
                     .child(Self::toggle(
                         theme,
                         "highlight-selection",
-                        "Selection background",
-                        "Tint the whole row of the selected topic.",
+                        tr("Selection background"),
+                        tr("Tint the whole row of the selected topic."),
                         self.preferences.highlight_selection,
                         |prefs, checked| prefs.highlight_selection = checked,
                         cx,
                     )),
             )
-            .child(section_title(theme, "Live activity"))
+            .child(section_title(theme, tr("Live activity")))
             .child(
                 theme
                     .surface()
                     .child(Self::toggle(
                         theme,
                         "topic-activity",
-                        "Highlight topic activity",
-                        "Pulse topics and their parent branches as messages arrive.",
+                        tr("Highlight topic activity"),
+                        tr("Pulse topics and their parent branches as messages arrive."),
                         self.preferences.topic_activity,
                         |prefs, checked| prefs.topic_activity = checked,
                         cx,
@@ -1169,12 +1193,12 @@ impl Workspace {
                     .when(self.preferences.topic_activity, |card| {
                         card.child(setting_row(
                             theme,
-                            "Pulse duration",
-                            "How long the activity highlight takes to fade.",
+                            tr("Pulse duration"),
+                            tr("How long the activity highlight takes to fade."),
                             choice_group(
                                 [
-                                    (TopicPulse::Brief, "0.25 s"),
-                                    (TopicPulse::Standard, "0.5 s"),
+                                    (TopicPulse::Brief, tr("0.25 s")),
+                                    (TopicPulse::Standard, tr("0.5 s")),
                                     (TopicPulse::Extended, "1 s"),
                                 ]
                                 .map(|(pulse, label)| {
@@ -1209,9 +1233,9 @@ impl Workspace {
         let narrow = window.fully_visible_bounds().size.width < px(500.);
         let formats = choice_group(
             [
-                (TerminalJson::Original, "Original"),
-                (TerminalJson::Pretty, "Pretty"),
-                (TerminalJson::Minified, "Minified"),
+                (TerminalJson::Original, tr("Original")),
+                (TerminalJson::Pretty, tr("Pretty")),
+                (TerminalJson::Minified, tr("Minified")),
             ]
             .map(|(format, label)| {
                 appearance_choice(
@@ -1235,15 +1259,15 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "Payload reader"))
+            .child(section_title(theme, tr("Payload reader")))
             .child(
                 theme
                     .surface()
                     .child(setting_row(
                         theme,
-                        "Default payload view",
-                        "Choose the format the inspector starts in.",
-                        choice_group([(false, "Text"), (true, "Bytes")].map(|(bytes, label)| {
+                        tr("Default payload view"),
+                        tr("Choose the format the inspector starts in."),
+                        choice_group([(false, tr("Text")), (true, "Bytes")].map(|(bytes, label)| {
                             appearance_choice(
                                 ("default-payload", usize::from(bytes)),
                                 label,
@@ -1262,8 +1286,8 @@ impl Workspace {
                     ))
                     .child(setting_row(
                         theme,
-                        "Prettify JSON",
-                        "Indent JSON in Message and History. Turn off for compact JSON.",
+                        tr("Prettify JSON"),
+                        tr("Indent JSON in Message and History. Turn off for compact JSON."),
                         div().debug_selector(|| "mqtt-default-pretty-json".into()).child(
                             Switch::new("default-pretty-json")
                                 .checked(!self.preferences.json_minified)
@@ -1277,16 +1301,16 @@ impl Workspace {
                     .child(Self::toggle(
                         theme,
                         "line-numbers",
-                        "JSON line numbers",
-                        "Show line numbers next to formatted JSON.",
+                        tr("JSON line numbers"),
+                        tr("Show line numbers next to formatted JSON."),
                         self.preferences.json_line_numbers,
                         |prefs, checked| prefs.json_line_numbers = checked,
                         cx,
                     ))
-                    .child(self.inline_arrays.render("inline-array", "Max items per inline array", theme))
+                    .child(self.inline_arrays.render("inline-array", tr("Max items per inline array"), theme))
                     .child(
                         div().px_4().pb_3().text_size(px(12.)).text_color(theme.muted)
-                            .child("Pretty JSON keeps short arrays of simple values on one line in Message, History and Terminal. Longer arrays use one line per item.")
+                            .child(tr("Pretty JSON keeps short arrays of simple values on one line in Message, History and Terminal. Longer arrays use one line per item."))
                     ),
             )
             .child(section_title(theme, "Terminal"))
@@ -1294,8 +1318,8 @@ impl Workspace {
                 theme.surface()
                     .child(setting_row(
                         theme,
-                        "Wrap lines",
-                        "Turn off to scroll sideways through long lines.",
+                        tr("Wrap lines"),
+                        tr("Turn off to scroll sideways through long lines."),
                         div().debug_selector(|| "mqtt-default-wrap".into()).child(
                             Switch::new("default-terminal-wrap")
                                 .checked(self.preferences.terminal_wrap)
@@ -1310,21 +1334,21 @@ impl Workspace {
                     ))
                     .child(setting_row(
                         theme,
-                        "Default JSON format",
-                        "Apply when opening a terminal.",
+                        tr("Default JSON format"),
+                        tr("Apply when opening a terminal."),
                         formats,
                     ).when(narrow, |row| row.flex_col().items_start())),
             )
-            .child(section_title(theme, "History"))
+            .child(section_title(theme, tr("History")))
             .child(
                 theme.surface()
                     .child(setting_row(
                         theme,
-                        "Open topic history",
+                        tr("Open topic history"),
                         if self.preferences.open_topic_history == 0 {
-                            "Use each subscription’s history settings."
+                            tr("Use each subscription’s history settings.")
                         } else {
-                            "Extend history while a topic is selected, even when subscription history is off. The higher limit applies."
+                            tr("Extend history while a topic is selected, even when subscription history is off. The higher limit applies.")
                         },
                         Switch::new("open-topic-history")
                             .checked(self.preferences.open_topic_history != 0)
@@ -1334,17 +1358,17 @@ impl Workspace {
                             })),
                     ))
                     .when(self.preferences.open_topic_history != 0, |card| {
-                        card.child(self.open_history.render("history", "Messages for the selected topic", theme))
+                        card.child(self.open_history.render("history", tr("Messages for the selected topic"), theme))
                     }),
             )
-            .child(section_title(theme, "Panels at startup"))
+            .child(section_title(theme, tr("Panels at startup")))
             .child(
                 theme
                     .surface()
                     .child(setting_row(
                         theme,
-                        "Restore last open panels",
-                        "Reopen the panels you were using when you quit.",
+                        tr("Restore last open panels"),
+                        tr("Reopen the panels you were using when you quit."),
                         Switch::new("remember-panels")
                             .checked(remember)
                             .on_click(cx.listener(|view, checked: &bool, _, cx| {
@@ -1365,7 +1389,7 @@ impl Workspace {
                                 theme,
                                 ("default-panel", panel.index()),
                                 panel.name(),
-                                "Start with this panel expanded.",
+                                tr("Start with this panel expanded."),
                                 self.preferences.default_panels[panel.preference_index()],
                                 move |prefs, checked| {
                                     prefs.default_panels[panel.preference_index()] = checked;
@@ -1383,15 +1407,15 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "Status bar"))
+            .child(section_title(theme, tr("Status bar")))
             .child(
                 theme
                     .surface()
                     .child(Self::toggle(
                         theme,
                         "status",
-                        "Status bar",
-                        "Show the connection, message count and rate.",
+                        tr("Status bar"),
+                        tr("Show the connection, message count and rate."),
                         self.preferences.show_status,
                         |prefs, checked| prefs.show_status = checked,
                         cx,
@@ -1400,15 +1424,15 @@ impl Workspace {
                         card.child(Self::toggle(
                             theme,
                             "rate-graph",
-                            "Traffic graph",
-                            "Plot the recent message rate in the status bar.",
+                            tr("Traffic graph"),
+                            tr("Plot the recent message rate in the status bar."),
                             self.preferences.show_rate_graph,
                             |prefs, checked| prefs.show_rate_graph = checked,
                             cx,
                         ))
                     }),
             )
-            .child(section_title(theme, "Rate sampling"))
+            .child(section_title(theme, tr("Rate sampling")))
             .child(
                 theme
                     .surface()
@@ -1429,13 +1453,13 @@ impl Workspace {
                                     .child(
                                         div()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .child("Rate sample size"),
+                                            .child(tr("Rate sample size")),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(11.5))
                                             .text_color(theme.secondary)
-                                            .child("Messages used to calculate the rate"),
+                                            .child(tr("Messages used to calculate the rate")),
                                     ),
                             )
                             .child(
@@ -1454,15 +1478,15 @@ impl Workspace {
                             .child("50"),
                     ),
             )
-            .child(section_title(theme, "Search defaults"))
+            .child(section_title(theme, tr("Search defaults")))
             .child(
                 theme
                     .surface()
                     .child(
                         setting_row(
                             theme,
-                            "Scope",
-                            "Where a search looks for matches.",
+                            tr("Scope"),
+                            tr("Where a search looks for matches."),
                             choice_group(Scope::ALL.map(|scope| {
                                 selection_button(
                                     ("default-scope", scope as usize),
@@ -1484,8 +1508,8 @@ impl Workspace {
                     )
                     .child(setting_row(
                         theme,
-                        "Match",
-                        "How multiple search words are combined.",
+                        tr("Match"),
+                        tr("How multiple search words are combined."),
                         choice_group([WordMatch::All, WordMatch::Any].map(|words| {
                             selection_button(
                                 ("default-match", words as usize),
@@ -1511,11 +1535,11 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "Defaults"))
+            .child(section_title(theme, tr("Defaults")))
             .child(theme.surface().child(setting_row(
                 theme,
-                "Default publish QoS",
-                "Set the initial quality of service for new drafts.",
+                tr("Default publish QoS"),
+                tr("Set the initial quality of service for new drafts."),
                 choice_group([0_u8, 1, 2].map(|qos| {
                     selection_button(
                         ("default-qos", usize::from(qos)),
@@ -1529,7 +1553,7 @@ impl Workspace {
                     }))
                 })),
             )))
-            .child(section_title(theme, "Shortcuts"))
+            .child(section_title(theme, tr("Shortcuts")))
             .child(self.shortcuts_view(theme, cx))
             .into_any_element()
     }
@@ -1549,37 +1573,37 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "Running session"))
+            .child(section_title(theme, tr("Running session")))
             .child(
                 theme
                     .surface()
                     .child(setting_row(
                         theme,
-                        "Latest payloads",
-                        "Current usage of the 64 MiB payload buffer.",
+                        tr("Latest payloads"),
+                        tr("Current usage of the 64 MiB payload buffer."),
                         format!("{:.1} MiB", buffered as f64 / (1024.0 * 1024.0)),
                     ))
                     .child(setting_row(
                         theme,
-                        "History buffer",
-                        "Up to 100,000 previous messages share an 8 MiB payload budget.",
+                        tr("History buffer"),
+                        tr("Up to 100,000 previous messages share an 8 MiB payload budget."),
                         "8 MiB",
                     ))
                     .child(setting_row(
                         theme,
-                        "Untracked messages",
-                        "Messages above the topic index limit.",
+                        tr("Untracked messages"),
+                        tr("Messages above the topic index limit."),
                         untracked.to_string(),
                     )),
             )
-            .child(section_title(theme, "Storage"))
+            .child(section_title(theme, tr("Storage")))
             .child(
                 theme.surface().child(match &self.store {
                     Some(store) => {
                         let path = store.path().to_path_buf();
                         setting_row(
                             theme,
-                            "Settings file",
+                            tr("Settings file"),
                             path.display().to_string(),
                             div()
                                 .flex()
@@ -1588,7 +1612,7 @@ impl Workspace {
                                     Button::new("copy-settings-path")
                                         .small()
                                         .outline()
-                                        .label("Copy path")
+                                        .label(tr("Copy path"))
                                         .on_click(cx.listener(|view, _, _, cx| {
                                             if let Some(store) = &view.store {
                                                 cx.write_to_clipboard(
@@ -1605,7 +1629,7 @@ impl Workspace {
                                             .small()
                                             .outline()
                                             .icon(IconName::FolderOpen)
-                                            .tooltip("Show settings file")
+                                            .tooltip(tr("Show settings file"))
                                             .on_click(move |_, _, cx| cx.reveal_path(&path)),
                                     )
                                 }),
@@ -1614,26 +1638,26 @@ impl Workspace {
                     None => div()
                         .p_4()
                         .text_color(theme.secondary)
-                        .child("Settings are available for this session."),
+                        .child(tr("Settings are available for this session.")),
                 }),
             )
             .when(cfg!(target_os = "macos"), |pane| {
-                pane.child(section_title(theme, "Flutter migration"))
+                pane.child(section_title(theme, tr("Flutter migration")))
                     .child(
                         theme.surface().p_4().flex().flex_col().gap_3()
                             .child(
                                 div().text_color(theme.secondary).child(
-                                    "Import broker profiles, charts, global shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place.",
+                                    tr("Import broker profiles, charts, global shortcuts and variables from the Flutter app. Existing Rust settings and connections stay in place."),
                                 ),
                             )
                             .child(
                                 Button::new("import-flutter-settings")
                                     .outline()
                                     .icon(IconName::FolderOpen)
-                                    .label("Import from Flutter")
+                                    .label(tr("Import from Flutter"))
                                     .on_click(cx.listener(|view, _, _, cx| {
                                         if let Err(error) = view.import_flutter_settings(cx) {
-                                            view.report(format!("Flutter import failed. {error:#}"), true, cx);
+                                            view.report(crate::i18n::localized!("Flutter import failed. {error:#}", "Flutter-import mislukt. {error:#}"), true, cx);
                                         }
                                     })),
                             ),
@@ -1645,7 +1669,7 @@ impl Workspace {
     fn import_flutter_settings(&mut self, cx: &mut Context<Self>) -> Result<()> {
         let Some(imported) = crate::flutter_migration::load_from_flutter()? else {
             self.report(
-                "No Flutter settings were found on this Mac.".into(),
+                tr("No Flutter settings were found on this Mac.").into(),
                 false,
                 cx,
             );
@@ -1705,7 +1729,7 @@ impl Workspace {
             if let Some(store) = &self.store {
                 store.write(&merged)?;
             } else {
-                anyhow::bail!("Settings storage is unavailable.");
+                anyhow::bail!(tr("Settings storage is unavailable."));
             }
             self.preferences = merged;
             for _ in 0..added {
@@ -1717,7 +1741,7 @@ impl Workspace {
             }
         }
         self.report(
-            format!("Flutter import complete: {added} brokers, {shortcuts} shortcuts, {variables} variables added."),
+            crate::i18n::localized!("Flutter import complete: {added} brokers, {shortcuts} shortcuts, {variables} variables added.", "Flutter-import voltooid. {added} brokers, {shortcuts} snelkoppelingen en {variables} variabelen toegevoegd."),
             false,
             cx,
         );
@@ -1737,19 +1761,20 @@ impl Workspace {
                     .text_size(px(18.0))
                     .child("MQTT Monitor"),
             )
-            .child(format!(
+            .child(crate::i18n::localized!(
                 "Version {} · GPUI desktop",
+                "Versie {} · GPUI desktop",
                 env!("CARGO_PKG_VERSION")
             ))
             .child(
                 div()
                     .text_color(theme.secondary)
-                    .child("MQTT 5 and MQTT 3.1.1"),
+                    .child(tr("MQTT 5 and MQTT 3.1.1")),
             )
             .child(
                 div()
                     .text_color(theme.secondary)
-                    .child("GNU Affero General Public License, version 3"),
+                    .child(tr("GNU Affero General Public License, version 3")),
             )
             .into_any_element()
     }
@@ -1792,12 +1817,12 @@ impl Workspace {
                     Button::new(("edit-variable", index))
                         .small()
                         .outline()
-                        .label("Edit")
+                        .label(tr("Edit"))
                         .on_click(cx.listener(move |view, _, window, cx| {
                             view.edit_variable(Some(edit_key.clone()), window, cx)
                         })),
                     theme
-                        .delete_button(("delete-variable", index), "Delete variable")
+                        .delete_button(("delete-variable", index), tr("Delete variable"))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.preferences.variables.remove(&delete_key);
                             view.save(cx);
@@ -1808,11 +1833,9 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .text_color(theme.secondary)
-                    .child("Insert ${name} into a publish topic or payload to use its value."),
-            )
+            .child(div().text_color(theme.secondary).child(tr(
+                "Insert ${name} into a publish topic or payload to use its value.",
+            )))
             .when(!self.preferences.variables.is_empty(), |pane| {
                 pane.child(theme.surface().children(rows))
             })
@@ -1820,7 +1843,7 @@ impl Workspace {
                 Button::new("add-variable")
                     .primary()
                     .icon(IconName::Plus)
-                    .label("Add Variable")
+                    .label(tr("Add Variable"))
                     .on_click(
                         cx.listener(|view, _, window, cx| view.edit_variable(None, window, cx)),
                     ),
@@ -1834,7 +1857,9 @@ impl Workspace {
                 .surface()
                 .p_4()
                 .text_color(theme.secondary)
-                .child("Save a publish draft from the inspector to add a shortcut.")
+                .child(tr(
+                    "Save a publish draft from the inspector to add a shortcut.",
+                ))
                 .into_any_element();
         }
         theme
@@ -1853,13 +1878,13 @@ impl Workspace {
                             Button::new(("open-shortcut", index))
                                 .small()
                                 .outline()
-                                .label("Open")
+                                .label(tr("Open"))
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     view.navigate(Page::Monitor, window, cx);
                                     view.load_draft(draft_to_load.clone(), window, cx);
                                 })),
                             theme
-                                .delete_button(("delete-shortcut", index), "Delete shortcut")
+                                .delete_button(("delete-shortcut", index), tr("Delete shortcut"))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.preferences.shortcuts.remove(index);
                                     view.save(cx);
@@ -1876,7 +1901,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(theme, "Charts"))
+            .child(section_title(theme, tr("Charts")))
             .when(!charts.is_empty(), |pane| {
                 pane.child(theme.surface().children(charts.iter().enumerate().map(
                     |(index, chart)| {
@@ -1890,7 +1915,11 @@ impl Workspace {
                                 theme
                                     .edit_target(
                                         ("settings-chart", index),
-                                        format!("Edit {}", chart.title),
+                                        crate::i18n::localized!(
+                                            "Edit {}",
+                                            "{} bewerken",
+                                            chart.title
+                                        ),
                                     )
                                     .debug_selector(|| format!("mqtt-settings-chart-{index}"))
                                     .flex_1()
@@ -1912,7 +1941,7 @@ impl Workspace {
                             )
                             .child(
                                 theme
-                                    .delete_button(("delete-chart", index), "Delete chart")
+                                    .delete_button(("delete-chart", index), tr("Delete chart"))
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.remove_chart(index, cx)
                                     })),
@@ -1924,7 +1953,7 @@ impl Workspace {
                 Button::new("settings-add-chart")
                     .primary()
                     .icon(IconName::Plus)
-                    .label("Add Chart")
+                    .label(tr("Add Chart"))
                     .on_click(
                         cx.listener(|view, _, window, cx| view.edit_chart(None, None, window, cx)),
                     ),
@@ -1937,25 +1966,25 @@ impl Workspace {
             Some(Editor::Broker(editor)) => return self.broker_editor_view(editor, theme, cx),
             Some(Editor::Variable(editor)) => (
                 if editor.previous.is_some() {
-                    "Edit variable"
+                    tr("Edit variable")
                 } else {
-                    "Add variable"
+                    tr("Add variable")
                 },
-                "Set a value to reuse in publish topics and payloads.",
+                tr("Set a value to reuse in publish topics and payloads."),
                 div()
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(field(theme, "Name", &editor.key))
-                    .child(field(theme, "Value", &editor.value)),
+                    .child(field(theme, tr("Name"), &editor.key))
+                    .child(field(theme, tr("Value"), &editor.value)),
             ),
             Some(Editor::Chart(editor)) => (
                 if editor.index.is_some() {
-                    "Edit chart"
+                    tr("Edit chart")
                 } else {
-                    "Add chart"
+                    tr("Add chart")
                 },
-                "Choose the MQTT topic and numeric value to plot.",
+                tr("Choose the MQTT topic and numeric value to plot."),
                 self.chart_fields(editor, theme, cx),
             ),
             None => return div().into_any_element(),
@@ -1992,7 +2021,7 @@ impl Workspace {
                     .child(
                         Button::new("editor-cancel")
                             .outline()
-                            .label("Cancel")
+                            .label(tr("Cancel"))
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.cancel_settings_editor(cx);
                                 if view.page == Page::Dashboard {
@@ -2078,7 +2107,7 @@ impl Workspace {
                     div()
                         .text_size(px(12.0))
                         .text_color(theme.secondary)
-                        .child("Numeric fields in the latest payload"),
+                        .child(tr("Numeric fields in the latest payload")),
                 )
                 .child(
                     div()
@@ -2112,14 +2141,21 @@ impl Workspace {
                 &editor.pointer,
             ))
             .when_some(latest, |form, field| {
-                form.child(theme.badge(format!("Latest value  {}", field.value), theme.success))
+                form.child(theme.badge(
+                    crate::i18n::localized!("Latest value  {}", "Laatste waarde  {}", field.value),
+                    theme.success,
+                ))
             })
             .child(
                 div()
                     .flex()
                     .gap_3()
                     .child(field(theme, "Chart title (optional)", &editor.title))
-                    .child(div().w(px(100.0)).child(field(theme, "Unit", &editor.unit))),
+                    .child(
+                        div()
+                            .w(px(100.0))
+                            .child(field(theme, tr("Unit"), &editor.unit)),
+                    ),
             )
             .child(
                 div()
@@ -2130,25 +2166,28 @@ impl Workspace {
                         div()
                             .flex_1()
                             .text_color(theme.secondary)
-                            .child("Chart type"),
+                            .child(tr("Chart type")),
                     )
                     .children(
-                        [(ChartStyle::Line, "Line"), (ChartStyle::Bars, "Bars")]
-                            .into_iter()
-                            .enumerate()
-                            .map(|(index, (style, name))| {
-                                Button::new(("chart-style", index))
-                                    .small()
-                                    .outline()
-                                    .label(name)
-                                    .selected(editor.style == style)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        if let Some(Editor::Chart(editor)) = &mut view.editor {
-                                            editor.style = style;
-                                        }
-                                        cx.notify();
-                                    }))
-                            }),
+                        [
+                            (ChartStyle::Line, tr("Line")),
+                            (ChartStyle::Bars, tr("Bars")),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, (style, name))| {
+                            Button::new(("chart-style", index))
+                                .small()
+                                .outline()
+                                .label(name)
+                                .selected(editor.style == style)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    if let Some(Editor::Chart(editor)) = &mut view.editor {
+                                        editor.style = style;
+                                    }
+                                    cx.notify();
+                                }))
+                        }),
                     ),
             )
     }
@@ -2232,9 +2271,9 @@ impl Workspace {
                 });
                 dialog
                     .title(if index.is_some() {
-                        "Edit chart"
+                        tr("Edit chart")
                     } else {
-                        "Add chart"
+                        tr("Add chart")
                     })
                     .width(px(530.0))
                     .centered()
@@ -2256,12 +2295,12 @@ impl Workspace {
                 let key = input_value(&editor.key, cx).trim().to_owned();
                 ensure!(
                     !key.is_empty() && key.chars().all(|c| c.is_alphanumeric() || c == '_'),
-                    "Use letters, numbers, or underscores in the variable name."
+                    tr("Use letters, numbers, or underscores in the variable name.")
                 );
                 ensure!(
                     editor.previous.as_ref() == Some(&key)
                         || !self.preferences.variables.contains_key(&key),
-                    "That variable name is already in use."
+                    tr("That variable name is already in use.")
                 );
                 let value = input_value(&editor.value, cx);
                 if let Some(previous) = &editor.previous {
@@ -2275,15 +2314,15 @@ impl Workspace {
                 let mut title = input_value(&editor.title, cx).trim().to_owned();
                 ensure!(
                     !topic.is_empty() && !topic.contains(['+', '#', '\0']),
-                    "Enter a full MQTT topic."
+                    tr("Enter a full MQTT topic.")
                 );
                 ensure!(
                     pointer.is_empty() || pointer.starts_with('/'),
-                    "Start a JSON pointer with /."
+                    tr("Start a JSON pointer with /.")
                 );
                 ensure!(
                     editor.index.is_some() || self.charts().len() < 24,
-                    "This dashboard supports up to 24 charts."
+                    tr("This dashboard supports up to 24 charts.")
                 );
                 if title.is_empty() {
                     title = pointer
@@ -2598,6 +2637,41 @@ mod tests {
             for label in choices {
                 assert_eq!(width(cx, label), widest, "{label}");
             }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn switch_language_without_reopening_settings(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{AppContext, base::Root, size};
+        cx.update(gpui_kit::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let mut view = Workspace::from_preferences(
+                    window,
+                    cx,
+                    None,
+                    Preferences {
+                        startup_connection: StartupConnection::Disconnected,
+                        ..Default::default()
+                    },
+                    None,
+                );
+                view.page = Page::Settings;
+                view.section = SettingsSection::Interface;
+                view
+            });
+            Root::new(view, window, cx)
+        });
+        cx.simulate_resize(size(px(1000.), px(750.)));
+        for (locale, title) in [
+            ("mqtt-language-Dutch", "Weergave"),
+            ("mqtt-language-English", "Appearance"),
+        ] {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let bounds = cx.debug_bounds(locale).unwrap();
+            cx.simulate_click(bounds.center(), Default::default());
+            assert_eq!(SettingsSection::Interface.title(), title);
+            assert!(SettingsSection::Interface.matches("taal"));
         }
     }
 

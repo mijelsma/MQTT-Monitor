@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -239,7 +240,7 @@ impl Workspace {
                             .ghost()
                             .icon(IconName::ArrowLeft)
                             .text_color(theme.accent)
-                            .tooltip("Back to Monitor")
+                            .tooltip(tr("Back to Monitor"))
                             .on_click(cx.listener(|view, _, window, cx| view.go_back(window, cx))),
                     )
                     .content(window_drag_area("dashboard-window-drag").flex_1())
@@ -282,7 +283,7 @@ impl Workspace {
                             .outline()
                             .icon(IconName::ChevronDown)
                             .label(duration.label())
-                            .tooltip("Dashboard time window")
+                            .tooltip(tr("Dashboard time window"))
                             .dropdown_menu(move |mut menu, _, _| {
                                 for range in ChartWindow::ALL {
                                     let selection = selection.clone();
@@ -306,9 +307,9 @@ impl Workspace {
                                 .small()
                                 .outline()
                                 .label(if self.dashboard.paused {
-                                    "Resume"
+                                    tr("Resume")
                                 } else {
-                                    "Pause"
+                                    tr("Pause")
                                 })
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.dashboard.paused = !view.dashboard.paused;
@@ -316,10 +317,16 @@ impl Workspace {
                                 })),
                         )
                         .child(
-                            toolbar_action(theme, "dashboard-add", IconName::Plus, "Add chart", cx)
-                                .on_click(cx.listener(|view, _, window, cx| {
-                                    view.edit_chart(None, None, window, cx)
-                                })),
+                            toolbar_action(
+                                theme,
+                                "dashboard-add",
+                                IconName::Plus,
+                                tr("Add chart"),
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                |view, _, window, cx| view.edit_chart(None, None, window, cx),
+                            )),
                         )
                     })
                     .child(
@@ -327,7 +334,7 @@ impl Workspace {
                             theme,
                             "dashboard-settings",
                             IconName::Settings2,
-                            "Dashboard settings",
+                            tr("Dashboard settings"),
                             cx,
                         )
                         .on_click(cx.listener(|view, _, window, cx| {
@@ -348,8 +355,8 @@ impl Workspace {
                     .child(empty(
                         theme,
                         IconName::ChartPie,
-                        "No graphs yet",
-                        "Pin a numeric value from the topic viewer to start tracking it here.",
+                        tr("No graphs yet"),
+                        tr("Pin a numeric value from the topic viewer to start tracking it here."),
                     ))
                     .child(self.add_chart_button("dashboard-empty-add", cx))
                     .into_any_element()
@@ -384,7 +391,7 @@ impl Workspace {
             .small()
             .outline()
             .icon(IconName::Plus)
-            .label("Add Graph")
+            .label(tr("Add Graph"))
             .on_click(cx.listener(|view, _, window, cx| view.edit_chart(None, None, window, cx)))
     }
 
@@ -416,9 +423,9 @@ impl Workspace {
         let number = latest.map_or_else(|| "—".into(), format_number);
         let seconds = extent.end.saturating_sub(extent.start).div_ceil(1000);
         let time_start = if seconds == 1 {
-            "1 second ago".into()
+            tr("1 second ago").into()
         } else {
-            format!("{seconds} seconds ago")
+            crate::i18n::localized!("{seconds} seconds ago", "{seconds} seconden geleden")
         };
         let graph = if latest.is_some() {
             let limits = value_extent(&data, source.style);
@@ -448,11 +455,14 @@ impl Workspace {
                 .justify_center()
                 .text_size(px(11.0))
                 .text_color(theme.muted)
-                .child("Waiting for numeric messages")
+                .child(tr("Waiting for numeric messages"))
                 .into_any_element()
         };
         theme
-            .edit_target(("dashboard-chart", index), format!("Edit {}", source.title))
+            .edit_target(
+                ("dashboard-chart", index),
+                crate::i18n::localized!("Edit {}", "{} bewerken", source.title),
+            )
             .debug_selector(|| format!("mqtt-dashboard-chart-{index}"))
             .rounded(px(11.0))
             .bg(theme.surface)
@@ -510,7 +520,7 @@ impl Workspace {
                         .text_color(theme.muted)
                         .text_size(px(9.0))
                         .child(time_start)
-                        .child("Latest sample"),
+                        .child(tr("Latest sample")),
                 )
             })
             .into_any_element()

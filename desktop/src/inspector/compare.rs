@@ -66,22 +66,22 @@ impl Comparison {
     }
 
     fn pair(&self) -> Result<(&Snapshot, &Snapshot), &'static str> {
-        let b = self.current.as_ref().ok_or("Select a message")?;
+        let b = self.current.as_ref().ok_or(tr("Select a message"))?;
         let a = self
             .pinned
             .as_ref()
             .or(self.previous.as_ref())
-            .ok_or("No previous message in history")?;
+            .ok_or(tr("No previous message in history"))?;
         if a.sequence == b.sequence {
-            return Err("Baseline pinned · Select another message");
+            return Err(tr("Baseline pinned · Select another message"));
         }
         for item in [a, b] {
             let bytes = item
                 .bytes
                 .as_ref()
-                .ok_or("Full payload no longer available")?;
+                .ok_or(tr("Full payload no longer available"))?;
             if bytes.len() > DIFF_LIMIT {
-                return Err("Diff limited to 1 MiB per message");
+                return Err(tr("Diff limited to 1 MiB per message"));
             }
         }
         Ok(if self.reversed { (b, a) } else { (a, b) })
@@ -279,10 +279,16 @@ impl Workspace {
             .child(
                 div()
                     .id("history-retention")
-                    .child(theme.badge(format!("{stored} stored"), theme.secondary))
+                    .child(theme.badge(
+                        crate::i18n::localized!("{stored} stored", "{stored} bewaard"),
+                        theme.secondary,
+                    ))
                     .tooltip(move |window, cx| {
-                        Tooltip::new(format!("History limit for this topic: {limit} messages"))
-                            .build(window, cx)
+                        Tooltip::new(crate::i18n::localized!(
+                            "History limit for this topic: {limit} messages",
+                            "Historielimiet voor dit topic: {limit} berichten"
+                        ))
+                        .build(window, cx)
                     }),
             )
             .child(div().flex_1())
@@ -295,7 +301,7 @@ impl Workspace {
                         .icon(Glyph::Pin)
                         .label(format!("#{}", pin.number))
                         .text_color(theme.accent)
-                        .tooltip("Unpin and compare with previous")
+                        .tooltip(tr("Unpin and compare with previous"))
                         .on_click(cx.listener(move |view, _, _, cx| view.pin_history(seq, cx))),
                 )
             })
@@ -303,19 +309,19 @@ impl Workspace {
                 Button::new("history-latest")
                     .small()
                     .ghost()
-                    .label("Latest")
+                    .label(tr("Latest"))
                     .on_click(cx.listener(move |view, _, _, cx| view.browse_history(newest, cx))),
             )
             .child(step(
                 "history-newer",
                 IconName::ChevronUp,
-                "Newer message",
+                tr("Newer message"),
                 index.and_then(|i| i.checked_sub(1)),
             ))
             .child(step(
                 "history-older",
                 IconName::ChevronDown,
-                "Older message",
+                tr("Older message"),
                 index.map(|i| i + 1),
             ))
     }
@@ -347,8 +353,8 @@ impl Workspace {
                 segment_group(theme).children(
                     [
                         (Layout::Payload, "Payload"),
-                        (Layout::Unified, "Diff"),
-                        (Layout::Split, "Split"),
+                        (Layout::Unified, tr("Diff")),
+                        (Layout::Split, tr("Split")),
                     ]
                     .into_iter()
                     .map(|(mode, label)| {
@@ -360,9 +366,9 @@ impl Workspace {
                         segment(theme, ("history-layout", mode as usize), label, active)
                             .disabled(mode != Layout::Payload && pair.is_err())
                             .tooltip(match mode {
-                                Layout::Payload => "Read the selected payload",
-                                Layout::Unified => "Show changes inline",
-                                Layout::Split => "Compare side by side",
+                                Layout::Payload => tr("Read the selected payload"),
+                                Layout::Unified => tr("Show changes inline"),
+                                Layout::Split => tr("Compare side by side"),
                             })
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.comparison.layout = Some(mode);
@@ -379,8 +385,8 @@ impl Workspace {
         if !payload {
             if state.raw || state.result.as_ref().is_some_and(|r| r.diff.mode == "JSON") {
                 toolbar = toolbar.child(
-                    segment(theme, "raw-diff", "RAW", state.raw)
-                        .tooltip("Compare original text")
+                    segment(theme, "raw-diff", tr("RAW"), state.raw)
+                        .tooltip(tr("Compare original text"))
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.comparison.raw = !view.comparison.raw;
                             view.refresh_diff(cx);
@@ -392,7 +398,7 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(Glyph::ArrowLeftRight)
-                    .tooltip("Reverse comparison")
+                    .tooltip(tr("Reverse comparison"))
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.comparison.reversed = !view.comparison.reversed;
                         view.refresh_diff(cx);
@@ -457,7 +463,7 @@ impl Workspace {
                     None => div()
                         .p_3()
                         .text_color(theme.secondary)
-                        .child("Comparing…")
+                        .child(tr("Comparing…"))
                         .into_any_element(),
                     Some(result) if result.diff.lines.is_empty() => div()
                         .flex()
@@ -465,7 +471,7 @@ impl Workspace {
                         .p_3()
                         .items_center()
                         .child(theme.icon(IconName::Check, theme.success))
-                        .child("Identical payloads")
+                        .child(tr("Identical payloads"))
                         .into_any_element(),
                     Some(result) => {
                         let rows = result.diff.clone();
@@ -506,9 +512,9 @@ impl Workspace {
                     self.json_preview(json, theme)
                 } else {
                     match text {
-                        Some("") => plain_preview("Empty payload", theme.muted),
+                        Some("") => plain_preview(tr("Empty payload"), theme.muted),
                         Some(text) => plain_preview(text, theme.primary),
-                        None => plain_preview("Payload unavailable", theme.muted),
+                        None => plain_preview(tr("Payload unavailable"), theme.muted),
                     }
                 };
                 card.debug_selector(|| "mqtt-history-payload".into())
@@ -532,7 +538,7 @@ impl Workspace {
                             })
                             .when(
                                 inspection.is_some_and(|item| item.message.truncated),
-                                |row| row.child(caption(theme, "PREVIEW")),
+                                |row| row.child(caption(theme, tr("PREVIEW"))),
                             ),
                     )
                     .child(
@@ -674,7 +680,7 @@ impl Line {
 
 fn diff_payloads(a: &[u8], b: &[u8], raw: bool) -> Diff {
     let mut result = Diff {
-        mode: "TEXT",
+        mode: tr("TEXT"),
         lines: vec![],
         pairs: vec![],
         added: 0,
@@ -706,7 +712,7 @@ fn diff_payloads(a: &[u8], b: &[u8], raw: bool) -> Diff {
                 }
                 let line = change.value();
                 let text = if let Some(line) = line.strip_suffix('\n') {
-                    if mode == "TEXT" && (a.ends_with('\n') != b.ends_with('\n')) {
+                    if mode == tr("TEXT") && (a.ends_with('\n') != b.ends_with('\n')) {
                         format!("{line}↵")
                     } else {
                         line.replace('\r', "␍")
@@ -748,7 +754,7 @@ fn comparison_text(a: &[u8], b: &[u8], raw: bool) -> (String, String, &'static s
             return (x, y, "JSON");
         }
         if usable(left) && usable(right) {
-            return (left.to_owned(), right.to_owned(), "TEXT");
+            return (left.to_owned(), right.to_owned(), tr("TEXT"));
         }
     }
     let hex = |bytes: &[u8]| {

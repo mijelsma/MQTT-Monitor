@@ -1,5 +1,7 @@
 # MQTT Monitor
 
+Choose **Settings → Appearance → Language** to follow your system language (Dutch or English, with English as fallback), or select a language explicitly. Changes take effect immediately.
+
 MQTT Monitor is a native desktop client for exploring MQTT traffic. It is built in **Rust**, with a [GPUI Kit](https://gpui-kit.com/) desktop interface and an asynchronous MQTT engine.
 
 Connect to your brokers, follow messages as they arrive, inspect payloads and history, and publish messages from one workspace.

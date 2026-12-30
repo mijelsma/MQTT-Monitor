@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 mod ansi;
 
 use std::cell::Cell;
@@ -106,6 +107,12 @@ impl Request {
 }
 
 impl Terminal {
+    pub(crate) fn refresh_language(&self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.command.update(cx, |input, cx| {
+            input.set_placeholder(tr("Send a message…"), window, cx)
+        });
+    }
+
     pub(crate) fn set_wrap(&mut self, wrap: bool) {
         self.wrap = wrap;
         self.reflow();
@@ -221,7 +228,7 @@ impl Workspace {
             return;
         };
         let destination = Self::new_input(window, cx, topic.clone());
-        let command = cx.new(|cx| InputState::new(window, cx).placeholder("Send a message…"));
+        let command = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Send a message…")));
         let submit = cx.subscribe_in(
             &command,
             window,
@@ -310,7 +317,7 @@ impl Workspace {
         });
         if topic != terminal.topic {
             let echo = if command.len() > MAX_MESSAGE_BYTES {
-                "[large message sent]"
+                tr("[large message sent]")
             } else {
                 &command
             };
@@ -335,20 +342,20 @@ impl Workspace {
             .when(wide, |b| {
                 b.label(match format {
                     TerminalJson::Original => "JSON",
-                    TerminalJson::Pretty => "Pretty",
-                    TerminalJson::Minified => "Minified",
+                    TerminalJson::Pretty => tr("Pretty"),
+                    TerminalJson::Minified => tr("Minified"),
                 })
             })
             .dropdown_caret(true)
-            .tooltip("JSON formatting")
+            .tooltip(tr("JSON formatting"))
             .when(format != TerminalJson::Original, |b| {
                 b.bg(theme.selected).text_color(theme.accent)
             })
             .dropdown_menu_with_anchor(gpui_kit::Anchor::TopRight, move |mut menu, _, _| {
                 for (choice, label) in [
-                    (TerminalJson::Original, "Original"),
-                    (TerminalJson::Pretty, "Prettify JSON"),
-                    (TerminalJson::Minified, "Minify JSON"),
+                    (TerminalJson::Original, tr("Original")),
+                    (TerminalJson::Pretty, tr("Prettify JSON")),
+                    (TerminalJson::Minified, tr("Minify JSON")),
                 ] {
                     let view = workspace.clone();
                     menu = menu.item(
@@ -446,7 +453,7 @@ impl Workspace {
                             .ghost()
                             .icon(IconName::ChevronLeft)
                             .label("Terminal")
-                            .tooltip("Return to Message Detail")
+                            .tooltip(tr("Return to Message Detail"))
                             .on_click(
                                 cx.listener(|view, _, window, cx| view.close_terminal(window, cx)),
                             ),
@@ -458,11 +465,11 @@ impl Workspace {
                             .small()
                             .ghost()
                             .icon(Glyph::TextWrap)
-                            .when(wide, |b| b.label("Wrap lines"))
+                            .when(wide, |b| b.label(tr("Wrap lines")))
                             .rounded(px(6.))
                             .toggled(wrap)
                             .when(wrap, |b| b.bg(theme.selected).text_color(theme.accent))
-                            .tooltip("Wrap lines")
+                            .tooltip(tr("Wrap lines"))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 if let Some(terminal) = &mut view.terminal {
                                     terminal.set_wrap(!wrap);
@@ -477,7 +484,7 @@ impl Workspace {
                             .ghost()
                             .icon(IconName::ArrowDown)
                             .label(if !following {
-                                "Latest"
+                                tr("Latest")
                             } else if connected {
                                 "Live"
                             } else {
@@ -491,9 +498,9 @@ impl Workspace {
                                 theme.accent
                             })
                             .tooltip(if following {
-                                "Pause automatic scrolling"
+                                tr("Pause automatic scrolling")
                             } else {
-                                "Jump to latest and follow"
+                                tr("Jump to latest and follow")
                             })
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 scroll.set_follow_mode(if following {
@@ -509,7 +516,7 @@ impl Workspace {
                             .small()
                             .ghost()
                             .icon(IconName::Copy)
-                            .tooltip("Copy terminal as plain text")
+                            .tooltip(tr("Copy terminal as plain text"))
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(t) = &view.terminal {
                                     let text = t
@@ -528,7 +535,7 @@ impl Workspace {
                             .ghost()
                             .icon(MonitorIcon::Clear)
                             .debug_selector(|| "mqtt-terminal-clear".into())
-                            .tooltip("Clear screen only")
+                            .tooltip(tr("Clear screen only"))
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(t) = &mut view.terminal {
                                     t.clear();
@@ -571,7 +578,7 @@ impl Workspace {
                             .small()
                             .ghost()
                             .icon(IconName::Copy)
-                            .tooltip("Copy listening topic")
+                            .tooltip(tr("Copy listening topic"))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(source.clone()))
                             })),
@@ -602,7 +609,7 @@ impl Workspace {
                     .text_color(rgb(0xdce1ea))
                     .when(terminal.lines.is_empty(), |body| {
                         body.child(div().text_color(rgb(0x9299a8)).child(if connected {
-                            "Waiting for messages…"
+                            tr("Waiting for messages…")
                         } else {
                             "Offline"
                         }))
@@ -656,14 +663,14 @@ impl Workspace {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(theme.secondary)
-                                    .child("Send to"),
+                                    .child(tr("Send to")),
                             )
                             .child(
                                 Input::new(&terminal.destination)
                                     .small()
                                     .flex_1()
                                     .min_w_0()
-                                    .aria_label("Publish topic")
+                                    .aria_label(tr("Publish topic"))
                                     .font_family(PAYLOAD_FONT),
                             )
                             .child(
@@ -671,7 +678,7 @@ impl Workspace {
                                     .small()
                                     .ghost()
                                     .icon(IconName::Undo2)
-                                    .tooltip("Use the listening topic")
+                                    .tooltip(tr("Use the listening topic"))
                                     .on_click(cx.listener(move |view, _, window, cx| {
                                         if let Some(t) = &view.terminal {
                                             t.destination.update(cx, |input, cx| {
@@ -716,7 +723,7 @@ impl Workspace {
                                             .flex_1()
                                             .min_w_0()
                                             .font_family(PAYLOAD_FONT)
-                                            .aria_label("Terminal message")
+                                            .aria_label(tr("Terminal message"))
                                             .appearance(false)
                                             .focus_bordered(false),
                                     ),
@@ -727,9 +734,9 @@ impl Workspace {
                                     .small()
                                     .icon(MonitorIcon::Publish)
                                     .debug_selector(|| "mqtt-terminal-send".into())
-                                    .label("Send")
+                                    .label(tr("Send"))
                                     .disabled(!connected)
-                                    .tooltip("Publish with Enter · Retain off")
+                                    .tooltip(tr("Publish with Enter · Retain off"))
                                     .on_click(cx.listener(|view, _, window, cx| {
                                         view.send_terminal(window, cx)
                                     })),

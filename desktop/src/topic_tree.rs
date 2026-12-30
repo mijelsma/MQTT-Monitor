@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -138,34 +139,43 @@ impl Workspace {
                 let subscriptions = self.preferences.broker().subscriptions();
                 match subscriptions.as_ref() {
                     [] => (
-                        "No subscriptions",
-                        "Add a topic filter in the broker settings.".into(),
+                        tr("No subscriptions"),
+                        tr("Add a topic filter in the broker settings.").into(),
                     ),
                     [subscription] => (
-                        "No topics yet",
-                        format!("Subscribed to {}.", subscription.filter),
+                        tr("No topics yet"),
+                        crate::i18n::localized!(
+                            "Subscribed to {}.",
+                            "Geabonneerd op {}.",
+                            subscription.filter
+                        ),
                     ),
                     many => (
-                        "No topics yet",
-                        format!("Subscribed to {} topic filters.", many.len()),
+                        tr("No topics yet"),
+                        crate::i18n::localized!(
+                            "Subscribed to {} topic filters.",
+                            "Geabonneerd op {} topicfilters.",
+                            many.len()
+                        ),
                     ),
                 }
             } else {
                 (
-                    "No matches",
-                    "Try changing the search words or scope.".into(),
+                    tr("No matches"),
+                    tr("Try changing the search words or scope.").into(),
                 )
             }
         } else if self.monitor.active() {
             (
                 state_name(self.monitor.connection()),
-                "Waiting for the broker.".into(),
+                tr("Waiting for the broker.").into(),
             )
         } else {
             (
-                "Connect to a broker",
-                format!(
+                tr("Connect to a broker"),
+                crate::i18n::localized!(
                     "Connect to {} to start monitoring.",
+                    "Verbind met {} om te beginnen.",
                     self.preferences.broker().name
                 ),
             )
@@ -183,7 +193,7 @@ impl Workspace {
                         Button::new("empty-connect")
                             .small()
                             .primary()
-                            .label("Connect")
+                            .label(tr("Connect"))
                             .on_click(cx.listener(|view, _, _, cx| view.connect(cx))),
                     ),
                 )
@@ -290,8 +300,8 @@ impl Workspace {
                             })
                             .child(pill(
                                 live.messages,
-                                "msg",
-                                "msgs",
+                                tr("msg"),
+                                tr("msgs"),
                                 if selected || pulse > 0.0 {
                                     theme.accent
                                 } else {

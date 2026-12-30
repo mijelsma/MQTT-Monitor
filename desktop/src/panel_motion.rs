@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,8 +23,8 @@ impl Panel {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Detail => "Message Detail",
-            Self::Publish => "Publish",
+            Self::Detail => tr("Message Detail"),
+            Self::Publish => tr("Publish"),
         }
     }
 }

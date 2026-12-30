@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
@@ -63,9 +64,9 @@ impl BrokerSubscription {
 
     pub fn history_label(&self) -> String {
         match self.history_limit {
-            None => "Shared history".into(),
-            Some(0) => "History off".into(),
-            Some(limit) => format!("History · {limit}"),
+            None => tr("Shared history").into(),
+            Some(0) => tr("History off").into(),
+            Some(limit) => crate::i18n::localized!("History · {limit}", "Historie · {limit}"),
         }
     }
 }
@@ -215,8 +216,8 @@ impl Scope {
     pub fn name(self) -> &'static str {
         match self {
             Self::Topic => "Topic",
-            Self::Preview => "Message preview",
-            Self::Both => "Topic + message",
+            Self::Preview => tr("Message preview"),
+            Self::Both => tr("Topic + message"),
         }
     }
 }
@@ -242,8 +243,8 @@ pub enum WordMatch {
 impl WordMatch {
     pub fn name(self) -> &'static str {
         match self {
-            Self::All => "All words",
-            Self::Any => "Any words",
+            Self::All => tr("All words"),
+            Self::Any => tr("Any words"),
         }
     }
 }
@@ -279,9 +280,9 @@ impl StartupConnection {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Connect => "Connect",
-            Self::Last => "Last status",
-            Self::Disconnected => "Disconnected",
+            Self::Connect => tr("Connect"),
+            Self::Last => tr("Last status"),
+            Self::Disconnected => tr("Disconnected"),
         }
     }
 }
@@ -314,7 +315,7 @@ impl ChartWindow {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto",
+            Self::Auto => tr("Auto"),
             Self::Minute => "1 min",
             Self::FiveMinutes => "5 min",
             Self::FifteenMinutes => "15 min",
@@ -356,6 +357,7 @@ pub struct Preferences {
     pub startup_connection: StartupConnection,
     pub connected_brokers: Vec<usize>,
     pub default_mqtt5: bool,
+    pub language: crate::i18n::Language,
     pub appearance: Appearance,
     pub accent_color: u32,
     pub theme_preset: ThemePreset,
@@ -398,6 +400,7 @@ impl Default for Preferences {
             startup_connection: StartupConnection::Connect,
             connected_brokers: Vec::new(),
             default_mqtt5: true,
+            language: Default::default(),
             appearance: Appearance::Dark,
             accent_color: 0x3B82F6,
             theme_preset: ThemePreset::default(),
@@ -478,7 +481,7 @@ impl Preferences {
     }
 
     pub fn validate_broker(&self, candidate: &Broker, editing: Option<usize>) -> Result<()> {
-        ensure!(!candidate.name.is_empty(), "Enter a broker name.");
+        ensure!(!candidate.name.is_empty(), tr("Enter a broker name."));
         ensure!(
             !self
                 .brokers
@@ -486,7 +489,7 @@ impl Preferences {
                 .enumerate()
                 .any(|(index, broker)| Some(index) != editing
                     && broker.name.eq_ignore_ascii_case(&candidate.name)),
-            "A broker already uses that name."
+            tr("A broker already uses that name.")
         );
         candidate.connection(None).validated()?;
         Ok(())
@@ -497,12 +500,14 @@ impl Preferences {
         while let Some((literal, rest)) = source.split_once("${") {
             output.push_str(literal);
             let Some((key, value)) = rest.split_once('}') else {
-                anyhow::bail!("Close the variable reference with a brace.");
+                anyhow::bail!(tr("Close the variable reference with a brace."));
             };
-            let replacement = self
-                .variables
-                .get(key)
-                .with_context(|| format!("Set the variable {key} in Settings first."))?;
+            let replacement = self.variables.get(key).with_context(|| {
+                crate::i18n::localized!(
+                    "Set the variable {key} in Settings first.",
+                    "Stel eerst de variabele {key} in via Instellingen."
+                )
+            })?;
             output.push_str(replacement);
             source = value;
         }
@@ -516,7 +521,7 @@ pub struct PreferenceStore(PathBuf);
 impl PreferenceStore {
     pub fn open() -> Result<Self> {
         let config = ProjectDirs::from("com", "Michel Jelsma", "MQTT Monitor GPUI")
-            .context("No settings directory is available.")?;
+            .context(tr("No settings directory is available."))?;
         Ok(Self(config.config_dir().join("settings.json")))
     }
 
@@ -526,9 +531,8 @@ impl PreferenceStore {
 
     pub fn read(&self) -> Result<Preferences> {
         let mut preferences: Preferences = match fs::read(&self.0) {
-            Ok(bytes) => {
-                serde_json::from_slice(&bytes).context("The settings file could not be read.")?
-            }
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .context(tr("The settings file could not be read."))?,
             Err(error)
                 if error.kind() == io::ErrorKind::NotFound
                     && Self::open().is_ok_and(|standard| standard.0 == self.0) =>
@@ -571,7 +575,7 @@ impl PreferenceStore {
     }
 
     pub fn write(&self, preferences: &Preferences) -> Result<()> {
-        let folder = self.0.parent().context("Missing settings directory.")?;
+        let folder = self.0.parent().context(tr("Missing settings directory."))?;
         fs::create_dir_all(folder)?;
         let mut temporary = NamedTempFile::new_in(folder)?;
         serde_json::to_writer_pretty(temporary.as_file_mut(), preferences)?;
@@ -686,6 +690,7 @@ mod tests {
         let storage = PreferenceStore(directory.path().join("settings.json"));
         let mut settings = storage.read().unwrap();
         settings.appearance = Appearance::Light;
+        settings.language = crate::i18n::Language::Dutch;
         settings.animation_speed = 80;
         settings.open_topic_history = 10_000;
         settings.theme_preset = ThemePreset::Forest;
@@ -704,6 +709,7 @@ mod tests {
 
         let reopened = storage.read().unwrap();
         assert!(reopened.appearance == Appearance::Light);
+        assert_eq!(reopened.language, crate::i18n::Language::Dutch);
         assert_eq!(reopened.animation_speed, 80);
         assert_eq!(reopened.open_topic_history, 10_000);
         assert!(reopened.theme_preset == ThemePreset::Forest);

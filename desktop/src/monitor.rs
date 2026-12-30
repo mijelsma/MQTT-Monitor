@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
@@ -457,12 +458,12 @@ impl ReadRequest {
 
 pub fn state_name(state: ConnectionState) -> &'static str {
     match state {
-        ConnectionState::Connected => "Connected",
-        ConnectionState::Connecting => "Connecting",
-        ConnectionState::Subscribing => "Subscribing",
-        ConnectionState::Retrying => "Reconnecting",
-        ConnectionState::Disconnected => "Disconnected",
-        ConnectionState::Failed => "Connection failed",
+        ConnectionState::Connected => tr("Connected"),
+        ConnectionState::Connecting => tr("Connecting"),
+        ConnectionState::Subscribing => tr("Subscribing"),
+        ConnectionState::Retrying => tr("Reconnecting"),
+        ConnectionState::Disconnected => tr("Disconnected"),
+        ConnectionState::Failed => tr("Connection failed"),
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 mod compare;
 pub(crate) use compare::Comparison;
 
@@ -245,7 +246,7 @@ impl Workspace {
                             .child(
                                 tab(
                                     "message-tab",
-                                    "Message",
+                                    tr("Message"),
                                     Glyph::FileText,
                                     !history_open,
                                     theme,
@@ -261,7 +262,7 @@ impl Workspace {
                             .child(
                                 tab(
                                     "history-tab",
-                                    "History",
+                                    tr("History"),
                                     MonitorIcon::History,
                                     history_open,
                                     theme,
@@ -304,7 +305,7 @@ impl Workspace {
                                             .debug_selector(|| "mqtt-show-latest-message".into())
                                             .small()
                                             .ghost()
-                                            .label("Show Latest")
+                                            .label(tr("Show Latest"))
                                             .on_click(cx.listener(|view, _, _, cx| {
                                                 view.monitor.select_history(None);
                                                 view.refresh_monitor();
@@ -338,8 +339,8 @@ impl Workspace {
             return centered_empty(
                 theme,
                 IconName::Undo2,
-                "Loading message…",
-                "Opening the selected entry from history.",
+                tr("Loading message…"),
+                tr("Opening the selected entry from history."),
             )
             .into_any_element();
         }
@@ -388,7 +389,7 @@ impl Workspace {
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(theme.secondary)
-                                    .child("No message on this topic yet"),
+                                    .child(tr("No message on this topic yet")),
                             ),
                     )
                     .into_any_element()
@@ -396,8 +397,8 @@ impl Workspace {
                 centered_empty(
                     theme,
                     IconName::Inspector,
-                    "No topic selected",
-                    "Select a topic to see its payload and delivery details.",
+                    tr("No topic selected"),
+                    tr("Select a topic to see its payload and delivery details."),
                 )
                 .into_any_element()
             };
@@ -440,7 +441,7 @@ impl Workspace {
                         quiet_action(
                             "draft-topic",
                             IconName::ArrowRight,
-                            "Use topic in Publish",
+                            tr("Use topic in Publish"),
                             theme,
                         )
                         .with_size(px(20.0))
@@ -457,7 +458,7 @@ impl Workspace {
                         quiet_action(
                             "pin-topic",
                             IconName::LayoutDashboard,
-                            "Add to Dashboard",
+                            tr("Add to Dashboard"),
                             theme,
                         )
                         .with_size(px(20.0))
@@ -484,7 +485,7 @@ impl Workspace {
                             .child(metric(
                                 theme,
                                 Glyph::Database,
-                                "Size",
+                                tr("Size"),
                                 format_size(message.payload_size),
                             ))
                             .when_some(inspection.stats.as_ref(), |row, stats| {
@@ -492,14 +493,14 @@ impl Workspace {
                                     .child(metric(
                                         theme,
                                         Glyph::Layers,
-                                        "Messages",
+                                        tr("Messages"),
                                         stats.count.to_string(),
                                     ))
                                     .child(separator(theme))
                                     .child(metric(
                                         theme,
                                         Glyph::Activity,
-                                        "Rate",
+                                        tr("Rate"),
                                         format_rate(stats.average_interval_ms),
                                     ))
                             }),
@@ -525,7 +526,7 @@ impl Workspace {
                                     .child(theme.icon(Glyph::Clock, theme.muted).size(px(13.)))
                                     .child(received)
                                     .tooltip(|window, cx| {
-                                        Tooltip::new("Received in local time").build(window, cx)
+                                        Tooltip::new(tr("Received in local time")).build(window, cx)
                                     }),
                             )
                             .when(width >= 455., |bar| bar.child(div().flex_1()))
@@ -544,9 +545,9 @@ impl Workspace {
                                             .text_color(pin_color)
                                             .child(theme.icon(Glyph::Pin, pin_color).size(px(12.)))
                                             .child(if message.retained {
-                                                "Retained"
+                                                tr("Retained")
                                             } else {
-                                                "Not retained"
+                                                tr("Not retained")
                                             }),
                                     ),
                             ),
@@ -581,12 +582,16 @@ impl Workspace {
                 Glyph::ChevronsDownUp
             })
             .when(width >= 445., |b| {
-                b.label(if compact { "Prettify" } else { "Minify" })
+                b.label(if compact {
+                    tr("Prettify")
+                } else {
+                    tr("Minify")
+                })
             })
             .tooltip(if compact {
-                "Prettify JSON"
+                tr("Prettify JSON")
             } else {
-                "Minify JSON"
+                tr("Minify JSON")
             })
             .text_color(theme.secondary)
             .on_click(cx.listener(|view, _, _, cx| {
@@ -624,7 +629,7 @@ impl Workspace {
             }));
         let mode = segment_group(theme)
             .child(
-                segment(theme, ("payload-mode", 0_usize), "TEXT", !show_bytes).on_click(
+                segment(theme, ("payload-mode", 0_usize), tr("TEXT"), !show_bytes).on_click(
                     cx.listener(|view, _, _, cx| {
                         view.payload_bytes = false;
                         cx.notify();
@@ -643,7 +648,7 @@ impl Workspace {
             .copy_button(
                 "copy-payload",
                 &CopyTarget::Payload(sequence),
-                "Copy full payload",
+                tr("Copy full payload"),
                 theme,
             )
             .disabled(!message.payload_available)
@@ -678,7 +683,7 @@ impl Workspace {
                 let content = if show_bytes {
                     match &inspection.bytes {
                         Some(bytes) if bytes.is_empty() => {
-                            plain_preview("Empty payload", theme.muted)
+                            plain_preview(tr("Empty payload"), theme.muted)
                         }
                         Some(bytes) => ByteView {
                             topic: selected.unwrap_or_default(),
@@ -687,21 +692,21 @@ impl Workspace {
                             theme,
                         }
                         .into_any_element(),
-                        None => plain_preview("Payload released from the buffer.", theme.muted),
+                        None => plain_preview(tr("Payload released from the buffer."), theme.muted),
                     }
                 } else if let Some(json) = inspection.json.as_ref() {
                     self.json_preview(json, theme)
                 } else {
                     match message.preview.as_deref() {
-                        Some("") => plain_preview("Empty payload", theme.muted),
+                        Some("") => plain_preview(tr("Empty payload"), theme.muted),
                         Some(text) => plain_preview(text, theme.primary),
-                        None => plain_preview("Payload released from the buffer.", theme.muted),
+                        None => plain_preview(tr("Payload released from the buffer."), theme.muted),
                     }
                 };
                 let hint = if message.payload_available {
-                    "Text preview limited to 8 KiB. Open Bytes or copy for the full payload."
+                    tr("Text preview limited to 8 KiB. Open Bytes or copy for the full payload.")
                 } else {
-                    "Only a short preview remains. The payload has aged out."
+                    tr("Only a short preview remains. The payload has aged out.")
                 };
                 pane.child(
                     theme
@@ -733,8 +738,8 @@ impl Workspace {
             return centered_empty(
                 theme,
                 IconName::Undo2,
-                "Loading history…",
-                "Fetching messages stored for this topic.",
+                tr("Loading history…"),
+                tr("Fetching messages stored for this topic."),
             )
             .into_any_element();
         };
@@ -742,13 +747,13 @@ impl Workspace {
             let (title, description) =
                 if history.visible_limit == 0 && self.monitor.detail.is_some() {
                     (
-                        "History is off",
-                        "Enable message history in the subscription settings.",
+                        tr("History is off"),
+                        tr("Enable message history in the subscription settings."),
                     )
                 } else {
                     (
-                        "No history yet",
-                        "Messages will appear here as they arrive.",
+                        tr("No history yet"),
+                        tr("Messages will appear here as they arrive."),
                     )
                 };
             return centered_empty(theme, IconName::Undo2, title, description).into_any_element();
@@ -832,7 +837,11 @@ impl Workspace {
             div().pb_1p5().child(
                 ListItem::new(("history-message", seq as usize))
                     .debug_selector(|| format!("mqtt-history-message-{seq}"))
-                    .accessibility_label(format!("Message {}", message.topic_sequence))
+                    .accessibility_label(crate::i18n::localized!(
+                        "Message {}",
+                        "Bericht {}",
+                        message.topic_sequence
+                    ))
                     .selected(picked)
                     .w_full()
                     .min_w_0()
@@ -888,7 +897,7 @@ impl Workspace {
                                             )
                                             .child(qos_badge(theme, qos_level(message.qos), false))
                                             .when(latest, |row| {
-                                                row.child(theme.badge("LATEST", theme.accent))
+                                                row.child(theme.badge(tr("LATEST"), theme.accent))
                                             }),
                                     )
                                     .child(
@@ -912,9 +921,9 @@ impl Workspace {
                                     .text_color(if pinned { theme.accent } else { theme.muted })
                                     .when(pinned, |b| b.bg(theme.selected))
                                     .tooltip(if pinned {
-                                        "Compare with previous message"
+                                        tr("Compare with previous message")
                                     } else {
-                                        "Pin as comparison baseline"
+                                        tr("Pin as comparison baseline")
                                     })
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         cx.stop_propagation();
@@ -925,7 +934,7 @@ impl Workspace {
                                 self.copy_button(
                                     ("copy-history", seq as usize),
                                     &CopyTarget::History(seq),
-                                    "Copy payload",
+                                    tr("Copy payload"),
                                     theme,
                                 )
                                 .disabled(!item.payload_available)
@@ -993,7 +1002,7 @@ impl Workspace {
                             .child(self.publish_shortcuts(theme, cx))
                             .child(
                                 segment_group(theme).children(
-                                    [(false, "TEXT"), (true, "JSON")]
+                                    [(false, tr("TEXT")), (true, "JSON")]
                                         .into_iter()
                                         .enumerate()
                                         .map(|(index, (json, title))| {
@@ -1049,7 +1058,7 @@ impl Workspace {
                         }))
                     })))
                     .child(
-                        segment(theme, "publish-retain", "Retain", self.publish_retained)
+                        segment(theme, "publish-retain", tr("Retain"), self.publish_retained)
                             .icon(if self.publish_retained {
                                 IconName::Check
                             } else {
@@ -1066,7 +1075,7 @@ impl Workspace {
                             .small()
                             .primary()
                             .icon(IconName::ArrowRight)
-                            .label("Publish")
+                            .label(tr("Publish"))
                             .disabled(self.monitor.connection() != ConnectionState::Connected)
                             .on_click(cx.listener(|view, _, _, cx| view.publish(cx))),
                     ),
@@ -1085,7 +1094,7 @@ impl Workspace {
                     .debug_selector(|| "mqtt-publish-shortcuts".into())
                     .small()
                     .ghost()
-                    .label("Shortcuts")
+                    .label(tr("Shortcuts"))
                     .dropdown_caret(true)
                     .dropdown_menu_with_anchor(gpui_kit::Anchor::TopRight, move |menu, _, cx| {
                         let Some(workspace) = view.upgrade() else {
@@ -1098,7 +1107,7 @@ impl Workspace {
                             .scrollable(true);
                         let shortcuts = &workspace.read(cx).preferences.shortcuts;
                         if shortcuts.is_empty() {
-                            menu = menu.label("Use the star to save a shortcut");
+                            menu = menu.label(tr("Use the star to save a shortcut"));
                         }
                         for (index, draft) in shortcuts.iter().enumerate() {
                             let topic = draft.topic.clone();
@@ -1148,12 +1157,15 @@ impl Workspace {
                                             )
                                             .child(qos_badge(theme, qos, false))
                                             .when(retained, |row| {
-                                                row.child(theme.badge("Retain", theme.secondary))
+                                                row.child(
+                                                    theme.badge(tr("Retain"), theme.secondary),
+                                                )
                                             })
                                     }
                                 })
-                                .accessibility_label(format!(
-                                    "Load shortcut for {topic}, QoS {qos}"
+                                .accessibility_label(crate::i18n::localized!(
+                                    "Load shortcut for {topic}, QoS {qos}",
+                                    "Snelkoppeling laden voor {topic}, QoS {qos}"
                                 ))
                                 .on_click(move |_, window, cx| {
                                     let _ = load_view.update(cx, |view, cx| {
@@ -1168,7 +1180,7 @@ impl Workspace {
                         }
                         let manage_view = view.clone();
                         menu.separator().item(
-                            PopupMenuItem::new("Manage shortcuts…")
+                            PopupMenuItem::new(tr("Manage shortcuts…"))
                                 .icon(IconName::Settings2)
                                 .on_click(move |_, window, cx| {
                                     let _ = manage_view.update(cx, |view, cx| {
@@ -1180,18 +1192,18 @@ impl Workspace {
                     }),
             )
             .child(
-                quiet_action("save-shortcut", IconName::Star, "Save shortcut", theme)
+                quiet_action("save-shortcut", IconName::Star, tr("Save shortcut"), theme)
                     .debug_selector(|| "mqtt-save-shortcut".into())
                     .on_click(cx.listener(|view, _, window, cx| {
                         let draft = view.draft(cx);
                         let notification = if draft.topic.trim().is_empty() {
-                            Notification::info("Enter a topic to save this shortcut.")
+                            Notification::info(tr("Enter a topic to save this shortcut."))
                         } else if view.preferences.shortcuts.contains(&draft) {
-                            Notification::info("This shortcut is already saved.")
+                            Notification::info(tr("This shortcut is already saved."))
                         } else {
                             view.preferences.shortcuts.push(draft);
                             view.save(cx);
-                            Notification::success("Shortcut added to Publish.")
+                            Notification::success(tr("Shortcut added to Publish."))
                         };
                         window.push_notification(notification, cx);
                     })),
@@ -1206,7 +1218,7 @@ impl Workspace {
         theme: Palette,
     ) -> Button {
         if self.inspector_copy.confirmed.as_ref() == Some(target) {
-            quiet_action(id, IconName::Check, "Copied", theme).text_color(theme.success)
+            quiet_action(id, IconName::Check, tr("Copied"), theme).text_color(theme.success)
         } else {
             quiet_action(id, IconName::Copy, tooltip, theme)
         }
@@ -1215,7 +1227,7 @@ impl Workspace {
     fn copy_topic_button(&self, topic: &str, theme: Palette, cx: &mut Context<Self>) -> Button {
         let target = CopyTarget::Topic(topic.to_owned());
         let topic = topic.to_owned();
-        self.copy_button("copy-topic", &target, "Copy topic path", theme)
+        self.copy_button("copy-topic", &target, tr("Copy topic path"), theme)
             .with_size(px(20.0))
             .on_click(cx.listener(move |view, _, _, cx| {
                 let request = view.inspector_copy.begin();
@@ -1278,7 +1290,11 @@ impl Workspace {
                 if let Some(text) = text {
                     view.finish_copy(request, target, text, cx);
                 } else {
-                    view.report("This payload has aged out of the buffer.".into(), true, cx);
+                    view.report(
+                        tr("This payload has aged out of the buffer.").into(),
+                        true,
+                        cx,
+                    );
                 }
             });
         })
@@ -1485,9 +1501,9 @@ fn metric(theme: Palette, icon: Glyph, label: &'static str, value: impl Into<Sha
 
 fn qos_badge(theme: Palette, qos: u8, description: bool) -> Div {
     let (label, help, color) = match qos {
-        1 => ("Q1", "At least once", theme.accent),
-        2 => ("Q2", "Exactly once", theme.accent),
-        _ => ("Q0", "At most once", theme.muted),
+        1 => ("Q1", tr("At least once"), theme.accent),
+        2 => ("Q2", tr("Exactly once"), theme.accent),
+        _ => ("Q0", tr("At most once"), theme.muted),
     };
     div()
         .flex()
@@ -1618,7 +1634,7 @@ fn received_time(received_at_ms: u64) -> String {
     };
     let local = utc.with_timezone(&Local);
     if local.date_naive() == Local::now().date_naive() {
-        format!("Today at {}", local.format("%H:%M:%S%.3f"))
+        crate::i18n::localized!("Today at {}", "Vandaag om {}", local.format("%H:%M:%S%.3f"))
     } else {
         local.format("%d %b %Y · %H:%M:%S%.3f").to_string()
     }
@@ -1627,8 +1643,13 @@ fn received_time(received_at_ms: u64) -> String {
 fn format_rate(interval: Option<u64>) -> SharedString {
     match interval {
         None => "—".into(),
-        Some(0) => "≥1,000 msgs/s".into(),
-        Some(ms @ 1..=999) => format!("{:.1} msgs/s", 1000.0 / ms as f64).into(),
-        Some(ms) => format!("1 msg / {:.1} s", ms as f64 / 1000.0).into(),
+        Some(0) => tr("≥1,000 msgs/s").into(),
+        Some(ms @ 1..=999) => {
+            crate::i18n::localized!("{:.1} msgs/s", "{:.1} ber./s", 1000.0 / ms as f64).into()
+        }
+        Some(ms) => {
+            crate::i18n::localized!("1 msg / {:.1} s", "1 ber. / {:.1} s", ms as f64 / 1000.0)
+                .into()
+        }
     }
 }

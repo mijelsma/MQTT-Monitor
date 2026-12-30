@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::time::Instant;
 
 use gpui_kit::component::{
@@ -158,7 +159,7 @@ impl Render for Workspace {
                                 .small()
                                 .ghost()
                                 .icon(IconName::Close)
-                                .tooltip("Dismiss")
+                                .tooltip(tr("Dismiss"))
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.notice = None;
                                     cx.notify();
@@ -308,7 +309,7 @@ impl Workspace {
                         .id("topic-total")
                         .child(theme.badge(topics.to_string(), theme.secondary))
                         .tooltip(|window, cx| {
-                            Tooltip::new("Total topics received on this connection")
+                            Tooltip::new(tr("Total topics received on this connection"))
                                 .build(window, cx)
                         }),
                 )
@@ -322,9 +323,12 @@ impl Workspace {
                         div()
                             .id("topic-matching")
                             .whitespace_nowrap()
-                            .child(theme.badge(format!("{count} shown"), theme.accent))
+                            .child(theme.badge(
+                                crate::i18n::localized!("{count} shown", "{count} getoond"),
+                                theme.accent,
+                            ))
                             .tooltip(|window, cx| {
-                                Tooltip::new("Unique topics matching the current search")
+                                Tooltip::new(tr("Unique topics matching the current search"))
                                     .build(window, cx)
                             }),
                     )
@@ -338,9 +342,9 @@ impl Workspace {
                     .icon(IconName::ChevronsUpDown)
                     .text_color(theme.secondary)
                     .tooltip(if any_expanded {
-                        "Collapse all topics"
+                        tr("Collapse all topics")
                     } else {
-                        "Expand all topics"
+                        tr("Expand all topics")
                     })
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.monitor.set_expanded(!any_expanded);
@@ -356,16 +360,16 @@ impl Workspace {
                     .ghost()
                     .icon(MonitorIcon::Clear)
                     .text_color(theme.secondary)
-                    .tooltip("Clear topics")
+                    .tooltip(tr("Clear topics"))
                     .on_click(cx.listener(|_, _, window, cx| {
                         let workspace = cx.entity().downgrade();
                         window.open_alert_dialog(cx, move |dialog, _, _| {
                             let workspace = workspace.clone();
                             dialog
                                 .confirm()
-                                .title("Clear the topic tree and local history?")
-                                .description("Incoming messages will populate the tree again.")
-                                .ok_text("Clear Topics")
+                                .title(tr("Clear the topic tree and local history?"))
+                                .description(tr("Incoming messages will populate the tree again."))
+                                .ok_text(tr("Clear Topics"))
                                 .ok_variant(ButtonVariant::Danger)
                                 .on_ok(move |_, _, cx| {
                                     let _ = workspace.update(cx, |view, cx| {
@@ -493,7 +497,7 @@ impl Workspace {
                     .ghost()
                     .flex_shrink_0()
                     .text_color(theme.secondary)
-                    .tooltip("Search topic names and message previews")
+                    .tooltip(tr("Search topic names and message previews"))
                     .child(search_choice(
                         theme,
                         scope.name(),
@@ -592,7 +596,7 @@ impl Workspace {
                                 for (group, indices) in &groups {
                                     if grouped {
                                         menu = menu.label(
-                                            group.clone().unwrap_or_else(|| "Ungrouped".into()),
+                                            group.clone().unwrap_or_else(|| tr("Ungrouped").into()),
                                         );
                                     }
                                     for &index in indices {
@@ -671,9 +675,9 @@ impl Workspace {
                                                             theme.success
                                                         })
                                                         .tooltip(if connected {
-                                                            "Disconnect broker"
+                                                            tr("Disconnect broker")
                                                         } else {
-                                                            "Connect broker"
+                                                            tr("Connect broker")
                                                         })
                                                         .on_click(move |_, _, cx| {
                                                             cx.stop_propagation();
@@ -702,7 +706,7 @@ impl Workspace {
                                 }
                                 let view = broker_view.clone();
                                 menu.separator().item(
-                                    PopupMenuItem::new("Manage Brokers…").on_click(
+                                    PopupMenuItem::new(tr("Manage Brokers…")).on_click(
                                         move |_, window, cx| {
                                             let _ = view.update(cx, |view, cx| {
                                                 view.show_broker_settings(window, cx);
@@ -722,7 +726,11 @@ impl Workspace {
                     } else {
                         MonitorIcon::Connect
                     },
-                    if active { "Disconnect" } else { "Connect" },
+                    if active {
+                        tr("Disconnect")
+                    } else {
+                        tr("Connect")
+                    },
                     cx,
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -740,9 +748,12 @@ impl Workspace {
                     })),
             )
             .child(
-                toolbar_action(theme, "settings", IconName::Settings2, "Settings", cx).on_click(
-                    cx.listener(|view, _, window, cx| view.navigate(Page::Settings, window, cx)),
-                ),
+                toolbar_action(theme, "settings", IconName::Settings2, tr("Settings"), cx)
+                    .on_click(
+                        cx.listener(|view, _, window, cx| {
+                            view.navigate(Page::Settings, window, cx)
+                        }),
+                    ),
             )
             .into_any_element();
         if let Some(row) = navigation {
@@ -781,7 +792,7 @@ impl Workspace {
             .child(status_pill(state_name(state), state_color, true))
             .when(!compact && other_connected > 0, |bar| {
                 bar.child(status_pill(
-                    format!("{other_connected} other connected"),
+                    crate::i18n::localized!("{other_connected} other connected", "{other_connected} andere verbonden"),
                     theme.accent,
                     false,
                 ))
@@ -816,9 +827,9 @@ impl Workspace {
                         .id("topic-limit-status")
                         .flex_shrink_0()
                         .text_color(theme.amber)
-                        .child(format!("{untracked} outside tree"))
+                        .child(crate::i18n::localized!("{untracked} outside tree", "{untracked} buiten boom"))
                         .tooltip(|window, cx| {
-                            Tooltip::new("These messages arrived after the topic tree reached a storage limit.")
+                            Tooltip::new(tr("These messages arrived after the topic tree reached a storage limit."))
                                 .build(window, cx)
                         }),
                 )
@@ -826,7 +837,7 @@ impl Workspace {
             .when(!compact && self.preferences.show_rate_graph && self.monitor.active(), |bar| {
                 bar.child(rate_sparkline(self.monitor.rate_history(), theme))
             })
-            .child(div().flex_shrink_0().child(format!("{received} msgs · {}/s", self.monitor.rate)))
+            .child(div().flex_shrink_0().child(crate::i18n::localized!("{received} msgs · {}/s", "{received} ber. · {}/s", self.monitor.rate)))
             .into_any_element()
     }
 }
@@ -841,8 +852,9 @@ fn rate_sparkline(samples: impl Iterator<Item = (Instant, u64)>, theme: Palette)
         })
         .collect();
     let peak = samples.iter().map(|&(_, rate)| rate).max().unwrap_or(0);
-    let tooltip = format!(
+    let tooltip = crate::i18n::localized!(
         "Messages per second · last {} seconds · peak {peak}/s",
+        "Berichten per seconde · laatste {} seconden · piek {peak}/s",
         RATE_HISTORY_DURATION.as_secs()
     );
 

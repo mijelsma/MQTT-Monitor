@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -81,8 +82,12 @@ impl Workspace {
                 let first_launch = !store.path().exists();
                 match store.read() {
                     Ok(preferences) => {
-                        let notice = (first_launch && store.path().exists())
-                            .then(|| ("Imported compatible settings from Flutter.".into(), false));
+                        let notice = (first_launch && store.path().exists()).then(|| {
+                            (
+                                tr("Imported compatible settings from Flutter.").into(),
+                                false,
+                            )
+                        });
                         (Some(store), preferences, notice)
                     }
                     Err(error) => (
@@ -98,6 +103,7 @@ impl Workspace {
                 Some((error.to_string(), true)),
             ),
         };
+        crate::i18n::activate(preferences.language, cx);
         Self::from_preferences(window, cx, store, preferences, notice)
     }
 
@@ -112,14 +118,15 @@ impl Workspace {
         let [detail, _, publish, _] = preferences
             .last_panels
             .unwrap_or(preferences.default_panels);
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search…"));
-        let settings_search = cx.new(|cx| InputState::new(window, cx).placeholder("Find settings"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search…")));
+        let settings_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find settings")));
         let topic = cx.new(|cx| InputState::new(window, cx).placeholder("example/topic"));
         let payload = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("text")
                 .searchable(false)
-                .placeholder("Hello world")
+                .placeholder("…")
         });
         let slider = cx.new(|_| {
             SliderState::new()
@@ -535,11 +542,39 @@ impl Workspace {
         self.save(cx);
     }
 
+    pub(crate) fn change_language(
+        &mut self,
+        language: crate::i18n::Language,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.preferences.language = language;
+        crate::i18n::activate(language, cx);
+        self.search.update(cx, |input, cx| {
+            input.set_placeholder(tr("Search…"), window, cx)
+        });
+        self.settings_search.update(cx, |input, cx| {
+            input.set_placeholder(tr("Find settings"), window, cx);
+            input.set_value("", window, cx);
+        });
+        if let Some(terminal) = &self.terminal {
+            terminal.refresh_language(window, cx);
+        }
+        self.save(cx);
+        cx.refresh_windows();
+    }
+
     pub fn save(&mut self, cx: &mut Context<Self>) {
         if let Some(store) = &self.store
             && let Err(error) = store.write(&self.preferences)
         {
-            self.notice = Some((format!("Could not save settings. {error:#}"), true));
+            self.notice = Some((
+                crate::i18n::localized!(
+                    "Could not save settings. {error:#}",
+                    "Kan instellingen niet opslaan. {error:#}"
+                ),
+                true,
+            ));
         }
         cx.notify();
     }
@@ -781,7 +816,11 @@ impl Workspace {
         })();
         match result {
             Ok(()) => self.report(
-                format!("Queued for {}", self.preferences.broker().name),
+                crate::i18n::localized!(
+                    "Queued for {}",
+                    "In wachtrij voor {}",
+                    self.preferences.broker().name
+                ),
                 false,
                 cx,
             ),

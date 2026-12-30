@@ -112,6 +112,11 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
         .as_array()
         .context("Flutter broker profiles are not a list")?;
     let mut preferences = Preferences::default();
+    preferences.language = match text(plist, "settings.language") {
+        Some("nl") => crate::i18n::Language::Dutch,
+        Some("en") => crate::i18n::Language::English,
+        _ => Default::default(),
+    };
     let mut brokers = Vec::new();
     let mut broker_ids = BTreeMap::new();
     for profile in profiles {
@@ -519,10 +524,12 @@ mod tests {
     fn imports_preferences_without_saved_broker_profiles() {
         let plist = serde_json::json!({
             "flutter.settings.themeMode":"light",
+            "flutter.settings.language":"nl",
             "flutter.settings.jsonInlineArrayMaxItems": 4
         });
         let imported = convert(&plist).unwrap().unwrap();
         assert!(matches!(imported.appearance, Appearance::Light));
+        assert_eq!(imported.language, crate::i18n::Language::Dutch);
         assert_eq!(imported.json_inline_array_max_items, 4);
         assert_eq!(imported.brokers.len(), 1);
     }

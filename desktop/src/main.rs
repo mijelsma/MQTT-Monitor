@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 // GPUI's derive macros refer to `gpui` even when consumed through the Kit facade.
 extern crate gpui_kit as gpui;
 
@@ -11,6 +12,7 @@ mod flutter_migration {
         Ok(None)
     }
 }
+mod i18n;
 mod icons;
 mod inspector;
 mod inspector_payload;
@@ -71,22 +73,32 @@ fn key_bindings() -> Vec<KeyBinding> {
 #[cfg(not(target_os = "ios"))]
 fn window_options(cx: &mut App) -> WindowOptions {
     cx.on_action(|_: &Quit, cx| cx.quit());
+    set_menus(cx);
+    configure_window(cx)
+}
+
+#[cfg(not(target_os = "ios"))]
+pub(crate) fn set_menus(cx: &mut App) {
     cx.set_menus(vec![
         Menu {
             name: "MQTT Monitor".into(),
             disabled: false,
             items: vec![
-                MenuItem::action("Settings", OpenSettings),
+                MenuItem::action(tr("Settings"), OpenSettings),
                 MenuItem::separator(),
-                MenuItem::action("Quit MQTT Monitor", Quit),
+                MenuItem::action(tr("Quit MQTT Monitor"), Quit),
             ],
         },
         Menu {
-            name: "Edit".into(),
+            name: tr("Edit").into(),
             disabled: false,
-            items: vec![MenuItem::action("Find Topics", FindTopics)],
+            items: vec![MenuItem::action(tr("Find Topics"), FindTopics)],
         },
     ]);
+}
+
+#[cfg(not(target_os = "ios"))]
+fn configure_window(cx: &mut App) -> WindowOptions {
     cx.on_window_closed(|cx, _| {
         if cx.windows().is_empty() {
             cx.quit();
