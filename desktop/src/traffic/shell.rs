@@ -20,7 +20,7 @@ pub(super) fn sparkline(
     color: Rgba,
 ) -> Div {
     let samples = series.iter().map(metric).collect::<Vec<_>>();
-    let max = samples.iter().copied().fold(0., f64::max);
+    let max = samples.iter().copied().fold(0., f64::max) * 1.12;
     div().w_full().h_full().child(
         canvas(
             |_, _, _| (),
@@ -54,7 +54,7 @@ fn count(value: u64) -> String {
     raw.chars()
         .enumerate()
         .fold(String::new(), |mut s, (i, c)| {
-            if i > 0 && (raw.len() - i) % 3 == 0 {
+            if i > 0 && (raw.len() - i).is_multiple_of(3) {
                 s.push(' ');
             }
             s.push(c);
@@ -241,18 +241,16 @@ impl Workspace {
             .flex_shrink_0()
             .child(tabs)
             .child(div().flex_1())
-            .when(!tiny || s.filters_open, |d| {
-                d.when(!tiny, |d| {
-                    d.child(
-                        div().flex_1().min_w_0().max_w(px(315.)).child(
-                            Input::new(&s.search)
-                                .small()
-                                .cleanable(true)
-                                .prefix(theme.icon(IconName::Search, theme.muted).size(px(14.)))
-                                .aria_label(t("Topic or MQTT filter", "Topic of MQTT-filter")),
-                        ),
-                    )
-                })
+            .when(!tiny, |d| {
+                d.child(
+                    div().flex_1().min_w_0().max_w(px(315.)).child(
+                        Input::new(&s.search)
+                            .small()
+                            .cleanable(true)
+                            .prefix(theme.icon(IconName::Search, theme.muted).size(px(14.)))
+                            .aria_label(t("Topic or MQTT filter", "Topic of MQTT-filter")),
+                    ),
+                )
             })
             .child(
                 Button::new("traffic-filters")
@@ -296,7 +294,7 @@ impl Workspace {
             });
         div().size_full().flex().flex_col()
             .child(bar)
-            .when(!(s.filters_open && height<660.) && !tiny,|d|d.child(self.traffic_metrics(theme,width)))
+            .when(!tiny && !(s.filters_open && height<660. || s.history.compact_expanded && height<520.),|d|d.child(self.traffic_metrics(theme,width)))
             .child(filters)
             .when(tiny,|d|d.child(div().bg(theme.pane).px_3().pb_2().child(Input::new(&s.search).small().cleanable(true))))
             .when(s.filters_open,|d|d.child(self.filter_panel(theme,cx)))
@@ -362,6 +360,27 @@ impl Workspace {
             .py_3()
             .children(metrics.into_iter().enumerate().map(
                 |(i, (label, value, description, series))| {
+                    let mut hint = format!("{label} · {description}");
+                    if let Some(get) = series
+                        && data.series.len() >= 4
+                    {
+                        let n = data.series.len() / 2;
+                        let early = data.series[..n].iter().map(get).sum::<f64>();
+                        let late = data.series[data.series.len() - n..]
+                            .iter()
+                            .map(get)
+                            .sum::<f64>();
+                        if early > 0. {
+                            let delta = 100. * (late / early - 1.);
+                            hint.push_str(&format!(
+                                "\n{} {delta:+.1}%",
+                                t(
+                                    "Second half vs first half",
+                                    "Tweede helft t.o.v. eerste helft"
+                                )
+                            ));
+                        }
+                    }
                     div()
                         .id(("traffic-counter", i))
                         .flex()
@@ -371,9 +390,7 @@ impl Workspace {
                         .when(i > 0, |cell| cell.border_l_1().border_color(theme.border))
                         .px(px(if short { 8. } else { 16. }))
                         .gap_1()
-                        .tooltip(move |w, cx| {
-                            Tooltip::new(format!("{label} · {description}")).build(w, cx)
-                        })
+                        .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
                         .child(
                             div()
                                 .flex()

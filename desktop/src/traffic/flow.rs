@@ -118,7 +118,11 @@ fn layout(tree: &[Branch], flow: &FlowState, width: f32, height: f32) -> Vec<Til
         let depth = tiles[i].depth + 1;
         let extra = branch.children.len().saturating_sub(1);
         // Continuing a single-child path costs no additional screen rows.
-        let auto = i == 0 || (depth < columns && (extra == 0 || leaf_count + extra <= rows));
+        let auto = i == 0
+            || (depth < columns
+                && (extra == 0
+                    || leaf_count + extra <= rows
+                    || (leaf_count == 1 && (extra + 1) as f32 * 20. <= height - 16.)));
         if !branch.children.is_empty()
             && flow.open.get(&key(index, branch)).copied().unwrap_or(auto)
         {
@@ -548,6 +552,7 @@ impl Workspace {
                 let flow = &mut view.traffic.flow;
                 if factor == 0. {
                     flow.camera = Camera::default();
+                    flow.open.clear();
                 } else {
                     flow.zoom(factor, None);
                 }
@@ -597,7 +602,14 @@ impl Workspace {
                 "Klik om takken in of uit te klappen",
             )
         } else {
-            t("Double-click to focus", "Dubbelklik om in te zoomen")
+            if node.id.is_some() && !expandable {
+                t(
+                    "Click to inspect this topic",
+                    "Klik om dit topic te bekijken",
+                )
+            } else {
+                t("Double-click to focus", "Dubbelklik om in te zoomen")
+            }
         };
         let tooltip = format!(
             "{title}\n{speed}   ·   {throughput}   ·   {share:.1}%\n{} {}   ·   {} {}\n{hint}",
@@ -613,6 +625,12 @@ impl Workspace {
         let tall = h >= 38. && w >= 64.;
         let compact = h < 28. || w < 105.;
         let show_fold = expandable && w > 57. && h > 16.;
+        // Preserve the actual broker name when its count would crowd out the label.
+        let show_count = tall
+            && w >= 144.
+            && !is_other
+            && stats.topics > 1
+            && (!broker || (w >= 175. && stats.topics < 1000));
         let title_size = if compact {
             11.
         } else if root {
@@ -714,7 +732,7 @@ impl Workspace {
                                         })
                                         .child(label),
                                 )
-                                .when(tall && w >= 144. && !is_other && stats.topics > 1, |d| {
+                                .when(show_count, |d| {
                                     d.child(
                                         div()
                                             .flex_shrink_0()
@@ -765,7 +783,16 @@ impl Workspace {
                         })
                         .when(h >= 54. && w >= 132., |d| {
                             let info = if broker {
-                                format!("{} {}", stats.active, t("active", "actief"))
+                                if !show_count && stats.active != stats.topics {
+                                    format!(
+                                        "{} / {} {}",
+                                        stats.active,
+                                        stats.topics,
+                                        t("active", "actief")
+                                    )
+                                } else {
+                                    format!("{} {}", stats.active, t("active", "actief"))
+                                }
                             } else {
                                 format!("{share:.1}%  ·  {age_text}")
                             };
@@ -876,6 +903,23 @@ mod tests {
         assert_eq!(layout(&tree, &state, 900., 360.).len(), 3);
         state.open.insert(key(1, &tree[1]), true);
         assert_eq!(layout(&tree, &state, 260., 100.).len(), 5);
+    }
+
+    #[test]
+    fn expand_a_shared_prefix_when_the_children_fit_in_compact_rows() {
+        let mut tree: Vec<_> = (0..12)
+            .map(|i| Branch {
+                path: format!("node-{i}"),
+                ..Default::default()
+            })
+            .collect();
+        tree[0].children = vec![1];
+        tree[1].children = (2..12).collect();
+        let state = FlowState::default();
+        let visible = layout(&tree, &state, 900., 260.);
+        assert_eq!(visible.len(), 12);
+        assert!(visible.iter().all(|tile| tile.height >= 14.));
+        assert_eq!(layout(&tree, &state, 900., 140.).len(), 2);
     }
 
     #[test]

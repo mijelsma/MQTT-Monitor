@@ -19,6 +19,7 @@ use std::{cell::Cell, rc::Rc};
 pub(super) struct HistoryState {
     metric: Metric,
     collapsed: bool,
+    pub(super) compact_expanded: bool,
     hover: Option<f32>,
     // Keep the domain and data under the pointer fixed while the live feed advances.
     drag: Option<(f32, Arc<TrafficSnapshot>)>,
@@ -119,7 +120,12 @@ impl Workspace {
     ) -> AnyElement {
         let history = &self.traffic.history;
         let metric = history.metric;
-        let collapsed = history.collapsed;
+        let compact = window.viewport_size().height < px(520.);
+        let collapsed = if compact {
+            !history.compact_expanded
+        } else {
+            history.collapsed
+        };
         let secs = self.traffic.window_secs;
         let retention = self.preferences.traffic.retention_secs;
         let narrow = window.viewport_size().width.as_f32() < 810.;
@@ -162,7 +168,11 @@ impl Workspace {
                     })
                     .tooltip(t("Toggle chart", "Grafiek in- of uitklappen"))
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        view.traffic.history.collapsed = !collapsed;
+                        if compact {
+                            view.traffic.history.compact_expanded = collapsed;
+                        } else {
+                            view.traffic.history.collapsed = !collapsed;
+                        }
                         view.traffic.history.hover = None;
                         view.traffic.history.drag = None;
                         cx.notify();
@@ -172,8 +182,8 @@ impl Workspace {
                 Button::new("traffic-metric")
                     .small()
                     .ghost()
-                    .label(metric.label())
-                    .icon(IconName::ChevronDown)
+                    .child(metric.label())
+                    .child(theme.icon(IconName::ChevronDown, theme.muted).size(px(12.)))
                     .dropdown_menu(move |mut menu, _, _| {
                         for choice in [Metric::Rate, Metric::Bytes, Metric::Active, Metric::Average]
                         {
