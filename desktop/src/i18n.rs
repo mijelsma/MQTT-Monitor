@@ -594,7 +594,6 @@ pub fn tr(english: &'static str) -> &'static str {
             "Automatische updates staan uit voor deze versie."
         }
         "Releases" => "Releases",
-        "Project and support" => "Project en ondersteuning",
         "Report an issue" => "Probleem melden",
         "Source code" => "Broncode",
         "License · AGPL-3.0" => "Licentie · AGPL-3.0",
