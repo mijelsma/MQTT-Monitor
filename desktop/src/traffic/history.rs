@@ -593,6 +593,88 @@ mod tests {
         }
     }
 
+    // CPU time to prepare frames in the GPUI test renderer, excluding presentation.
+    #[gpui_kit::test]
+    #[ignore = "manual Flow frame timing probe"]
+    fn flow_frame_probe(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let mut view = Workspace::from_preferences(
+                    window,
+                    cx,
+                    None,
+                    Preferences {
+                        startup_connection: StartupConnection::Disconnected,
+                        animations: true,
+                        check_updates: false,
+                        ..Default::default()
+                    },
+                    None,
+                );
+                let mut data = TrafficSnapshot {
+                    start_ms: 10_000,
+                    end_ms: 40_000,
+                    ..Default::default()
+                };
+                for id in 0..40 {
+                    let stats = TrafficStats {
+                        topics: 1,
+                        active: 1,
+                        messages: 4000,
+                        rate: 130.,
+                        throughput: 65_000.,
+                        last_ms: data.end_ms,
+                        ..Default::default()
+                    };
+                    data.total.merge(&stats);
+                    data.rows.push(TrafficRow {
+                        id: id + 1,
+                        path: format!("site-{}/line-{}", id / 5, id % 5).into(),
+                        stats,
+                        ..Default::default()
+                    });
+                }
+                view.traffic.tree = Arc::new(tree::project(&data, "test", None, 4, 50, 10));
+                view.traffic.view = TrafficView::Flow;
+                view.preferences.traffic.packets = true;
+                view.traffic.data = Arc::new(data);
+                view
+            });
+            workspace = Some(view.clone());
+            let fixture = cx.new(|_| Fixture(view));
+            Root::new(fixture, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        cx.simulate_resize(size(px(1440.), px(1000.)));
+        let mut times = Vec::new();
+        for n in 0..250 {
+            if n % 60 == 0 {
+                workspace.update(cx, |v, cx| {
+                    let s = &mut v.traffic;
+                    s.tree = Arc::new(tree::project(&s.data, "test", None, 4, 50, 10));
+                    cx.notify();
+                });
+            }
+            let elapsed = cx.update(|window, cx| {
+                assert!(!cx.reduce_motion());
+                let start = Instant::now();
+                window.draw(cx).clear(cx);
+                start.elapsed()
+            });
+            if n >= 10 {
+                times.push(elapsed);
+            }
+        }
+        assert!(cx.debug_bounds("mqtt-flow-node-8").is_some());
+        times.sort();
+        println!(
+            "Flow CPU draw over 240 frames: median {:?}, p95 {:?}, p99 {:?}",
+            times[120], times[228], times[237]
+        );
+    }
+
     #[gpui_kit::test]
     fn traffic_interactions_use_the_same_snapshot(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);

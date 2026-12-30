@@ -28,7 +28,7 @@ pub(crate) fn selection_button(
         .toggled(selected)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub background: Rgba,
     pub title_bar: Rgba,

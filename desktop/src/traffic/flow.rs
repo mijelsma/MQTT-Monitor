@@ -3,17 +3,18 @@
 use super::*;
 use gpui_kit::{
     Bounds, ClickEvent, CursorStyle, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder,
-    PinchEvent, Pixels, Point, ScrollEvent,
+    PinchEvent, Pixels, Point, ScrollEvent, StyleRefinement,
     assets::IconName as Glyph,
     canvas,
     component::{menu::ContextMenuExt, tooltip::Tooltip},
-    fill, point, size,
+    point,
 };
 use std::{cell::Cell, collections::HashMap, rc::Rc, time::Instant};
 
 #[derive(Default)]
 pub(super) struct FlowState {
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    layer: std::cell::RefCell<Option<Entity<FlowLayer>>>,
     // Only overrides. Auto-expansion adapts to resizing the panel.
     open: HashMap<String, bool>,
     hover: Option<String>,
@@ -21,7 +22,7 @@ pub(super) struct FlowState {
     camera: Camera,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Camera {
     scale: f32,
     x: f32,
@@ -313,48 +314,173 @@ fn ribbons(
                 thickness: thickness.max(1.),
                 color: Hsla::from(color).opacity(alpha),
                 packets,
-                phase: (i as f32 * 0.618).fract(),
+                phase: {
+                    use std::hash::{DefaultHasher, Hash, Hasher};
+                    let mut hasher = DefaultHasher::new();
+                    let branch = &tree[child.index];
+                    (&branch.path, branch.other).hash(&mut hasher);
+                    (hasher.finish() as u32) as f32 / u32::MAX as f32
+                },
             });
         }
     }
     edges
 }
 
-// A dedicated view keeps the packet overlay independent of snapshot cadence.
-// The number of dots is bounded by the visible links, not by message count.
-struct Packets {
-    edges: Rc<Vec<Ribbon>>,
-    accent: Hsla,
+const STEPS: usize = 32;
+
+// Invert distance along the cubic once per layout. Uniform t on a Bézier speeds
+// up near steep bends and can make a perfectly regular frame cadence look jerky.
+struct Track {
+    edge: Ribbon,
+    distances: [f32; STEPS + 1],
 }
 
-impl Render for Packets {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
-        let now = START.elapsed().as_secs_f32();
-        let edges = self.edges.clone();
-        let color = self.accent;
-        window.request_animation_frame();
-        canvas(
-            |_, _, _| (),
-            move |bounds, (), window, _| {
-                for edge in edges.iter().filter(|e| e.packets > 0) {
-                    let speed = 0.38 + edge.packets as f32 * 0.08;
-                    let radius = (edge.thickness * 0.24).clamp(1.7, 3.);
-                    let diameter = px(radius * 2.);
-                    for i in 0..edge.packets {
-                        let phase =
-                            (now * speed + edge.phase + i as f32 / edge.packets as f32).fract();
-                        let (x, y) = edge.curve(phase);
-                        let origin = bounds.origin + point(px(x - radius), px(y - radius));
-                        let dot = Bounds::new(origin, size(diameter, diameter));
-                        window.paint_quad(fill(dot, color).corner_radii(px(radius)));
-                    }
-                }
-            },
-        )
-        .absolute()
-        .inset_0()
-        .size_full()
+impl Track {
+    fn new(edge: Ribbon) -> Self {
+        let mut distances = [0.; STEPS + 1];
+        let mut prev = edge.curve(0.);
+        for i in 1..=STEPS {
+            let next = edge.curve(i as f32 / STEPS as f32);
+            distances[i] = distances[i - 1] + (next.0 - prev.0).hypot(next.1 - prev.1);
+            prev = next;
+        }
+        Self { edge, distances }
+    }
+
+    fn position(&self, fraction: f32) -> (f32, f32) {
+        let distance = self.distances[STEPS] * fraction;
+        let hi = self
+            .distances
+            .partition_point(|d| *d < distance)
+            .clamp(1, STEPS);
+        let start = self.distances[hi - 1];
+        let local = (distance - start) / (self.distances[hi] - start).max(f32::EPSILON);
+        self.edge.curve((hi as f32 - 1. + local) / STEPS as f32)
+    }
+
+    fn paint(&self, origin: Point<Pixels>, progress: f32, accent: Hsla, window: &mut Window) {
+        let edge = &self.edge;
+        let radius = (edge.thickness * 0.24).clamp(1.7, 3.);
+        // Adding a packet should never reposition an existing one.
+        for offset in [0., 0.4, 0.7].into_iter().take(edge.packets) {
+            let (x, y) = self.position((progress + edge.phase + offset).fract());
+            let clearance = (x - edge.x0).min(edge.x1 - x) - radius - 1.;
+            if clearance <= 0. {
+                continue;
+            }
+            let color = accent.opacity((clearance / 5.).min(1.));
+            // Rounded quads snap to device pixels. A vector circle keeps its
+            // fractional center and constant diameter even on 1x displays.
+            let p = |dx: f32, dy: f32| origin + point(px(x + dx * radius), px(y + dy * radius));
+            let mut dot = PathBuilder::fill();
+            const K: f32 = 0.552_284_8;
+            dot.move_to(p(1., 0.));
+            dot.cubic_bezier_to(p(0., 1.), p(1., K), p(K, 1.));
+            dot.cubic_bezier_to(p(-1., 0.), p(-K, 1.), p(-1., K));
+            dot.cubic_bezier_to(p(0., -1.), p(-1., -K), p(-K, -1.));
+            dot.cubic_bezier_to(p(1., 0.), p(K, -1.), p(1., -K));
+            dot.close();
+            if let Ok(path) = dot.build() {
+                window.paint_path(path, color);
+            }
+        }
+    }
+}
+
+// This cached sibling of the packet canvas reuses GPUI's layout, labels,
+// hitboxes and painted ribbons between updates, even at high refresh rates.
+struct FlowLayer {
+    owner: gpui_kit::WeakEntity<Workspace>,
+    tree: std::sync::Weak<Vec<Branch>>,
+    theme: Palette,
+    dutch: bool,
+    hover: Option<String>,
+    selected: Option<String>,
+    focus: Option<String>,
+    camera: Camera,
+    open: HashMap<String, bool>,
+    size: gpui_kit::Size<Pixels>,
+    tiles: Vec<Tile>,
+    links: Rc<Vec<Ribbon>>,
+    tracks: Rc<Vec<Track>>,
+}
+
+impl FlowLayer {
+    fn matches(&self, state: &Traffic, theme: Palette) -> bool {
+        let flow = &state.flow;
+        self.tree.ptr_eq(&Arc::downgrade(&state.tree))
+            && self.size == flow.bounds.get().size
+            && self.theme == theme
+            && self.dutch == crate::i18n::dutch()
+            && self.camera == flow.camera
+            && self.hover == flow.hover
+            && self.selected == state.selected
+            && self.focus == state.focus
+            && self.open == flow.open
+    }
+
+    fn new(state: &Traffic, theme: Palette, cx: &Context<Workspace>) -> Self {
+        let flow = &state.flow;
+        let size = flow.bounds.get().size;
+        let (w, h) = (size.width.as_f32(), size.height.as_f32());
+        let mut tiles = layout(&state.tree, flow, w, h);
+        let links = Rc::new(ribbons(&tiles, &state.tree, theme, w, h, state.data.end_ms));
+        let tracks = Rc::new(
+            links
+                .iter()
+                .copied()
+                .filter(|e| e.packets > 0)
+                .map(Track::new)
+                .collect(),
+        );
+        tiles.retain(|tile| tile.visible(w, h));
+        Self {
+            owner: cx.weak_entity(),
+            tree: Arc::downgrade(&state.tree),
+            theme,
+            dutch: crate::i18n::dutch(),
+            size,
+            tiles,
+            links,
+            tracks,
+            hover: flow.hover.clone(),
+            selected: state.selected.clone(),
+            focus: state.focus.clone(),
+            camera: flow.camera,
+            open: flow.open.clone(),
+        }
+    }
+}
+
+impl Render for FlowLayer {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let links = self.links.clone();
+        let cards = self
+            .owner
+            .update(cx, |view, cx| {
+                self.tiles
+                    .iter()
+                    .map(|tile| view.traffic_tile(tile, self.theme, cx))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        div()
+            .size_full()
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |area, (), window, _| {
+                        for edge in links.iter() {
+                            edge.paint(area.origin, window);
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0()
+                .size_full(),
+            )
+            .children(cards)
     }
 }
 
@@ -366,31 +492,25 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let flow = &self.traffic.flow;
-        let view = flow.bounds.get();
-        let width = view.size.width.as_f32();
-        let height = view.size.height.as_f32();
-        let tiles = layout(&self.traffic.tree, flow, width, height);
-        let edges = Rc::new(ribbons(
-            &tiles,
-            &self.traffic.tree,
-            theme,
-            width,
-            height,
-            self.traffic.data.end_ms,
-        ));
+        let layer = {
+            let mut slot = flow.layer.borrow_mut();
+            if slot
+                .as_ref()
+                .is_none_or(|v| !v.read(cx).matches(&self.traffic, theme))
+            {
+                let fresh = FlowLayer::new(&self.traffic, theme, cx);
+                *slot = Some(cx.new(|_| fresh));
+            }
+            slot.as_ref().unwrap().clone()
+        };
+        let tracks = layer.read(cx).tracks.clone();
         let animate = self.preferences.animations
             && self.preferences.traffic.packets
             && self.traffic.paused.is_none()
             && !cx.reduce_motion()
-            && edges.iter().any(|e| e.packets > 0);
+            && !tracks.is_empty();
         let bounds = flow.bounds.clone();
-        let links = edges.clone();
-        let packets = animate.then(|| {
-            cx.new(|_| Packets {
-                edges,
-                accent: theme.accent.into(),
-            })
-        });
+        let speed = 0.25 + 0.004 * f64::from(self.preferences.animation_speed);
         let dragging = flow.drag.is_some();
         let board = div()
             .id("flow-board")
@@ -466,29 +586,30 @@ impl Workspace {
                 cx.stop_propagation();
                 cx.notify();
             }))
+            .child(layer.cached(StyleRefinement::default().size_full()))
             .child(
                 canvas(
                     move |next, window, _| {
-                        if bounds.replace(next).size != next.size {
+                        let resized = bounds.replace(next).size != next.size;
+                        if resized || animate {
                             window.request_animation_frame();
                         }
                     },
                     move |area, (), window, _| {
-                        for edge in links.iter() {
-                            edge.paint(area.origin, window);
+                        if !animate {
+                            return;
+                        }
+                        static START: std::sync::LazyLock<Instant> =
+                            std::sync::LazyLock::new(Instant::now);
+                        let progress = (START.elapsed().as_secs_f64() * speed).fract() as f32;
+                        for track in tracks.iter() {
+                            track.paint(area.origin, progress, theme.accent.into(), window);
                         }
                     },
                 )
                 .absolute()
                 .inset_0()
                 .size_full(),
-            )
-            .children(packets)
-            .children(
-                tiles
-                    .iter()
-                    .filter(|tile| tile.visible(width, height))
-                    .map(|tile| self.traffic_tile(tile, theme, cx)),
             );
         let controls = theme
             .surface()
@@ -944,6 +1065,50 @@ mod tests {
             assert!((112. * camera.scale + camera.x - 112.).abs() < 0.001);
             assert!((-40. * camera.scale + camera.y + 40.).abs() < 0.001);
         }
+    }
+
+    #[test]
+    fn packets_travel_evenly_on_steep_and_flat_ribbons() {
+        let theme = Palette::new(true, 0x3B82F6, ThemePreset::Graphite);
+        let tree = sample();
+        let tiles = layout(&tree, &FlowState::default(), 900., 360.);
+        let edge = ribbons(&tiles, &tree, theme, 900., 360., 100_000)[0];
+        for dy in [0., 80., 340., -340.] {
+            let track = Track::new(Ribbon {
+                x0: 0.,
+                x1: 120.,
+                y0: 0.,
+                y1: dy,
+                ..edge
+            });
+            let expected = track.distances[STEPS] / 120.;
+            let mut last = track.position(0.);
+            for frame in 1..=120 {
+                let next = track.position(frame as f32 / 120.);
+                let distance = (next.0 - last.0).hypot(next.1 - last.1);
+                assert!(
+                    (distance / expected - 1.).abs() < 0.06,
+                    "{dy}: {distance} vs {expected}"
+                );
+                last = next;
+            }
+        }
+    }
+
+    #[test]
+    fn packet_phase_follows_topic_when_siblings_or_rates_change() {
+        let theme = Palette::new(true, 0x3B82F6, ThemePreset::Graphite);
+        let mut tree = sample();
+        let get_links = |tree: &[Branch]| {
+            let tiles = layout(tree, &FlowState::default(), 900., 360.);
+            ribbons(&tiles, tree, theme, 900., 360., 100_000)
+        };
+        let before = get_links(&tree);
+        tree[0].children.reverse();
+        tree[1].stats.rate = 1.;
+        let after = get_links(&tree);
+        assert_ne!(before[0].packets, after[1].packets);
+        assert_eq!(before[0].phase, after[1].phase);
     }
 
     #[test]
