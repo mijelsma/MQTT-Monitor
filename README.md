@@ -82,6 +82,12 @@ Choose **Use topic in Publish** to fill in the selected topic, or enter one dire
 - **Variables** work in topics and payloads. For example, use `${site}/status` and define a different `site` for each broker.
 - **Retained ×** clears the stored message after confirmation by publishing an empty retained payload to the same topic.
 
+## Explore traffic
+
+Open **Traffic** next to Dashboard to see which branches are busy. Drag across a spike to isolate it, then switch from **Flow** to **Heatmap** to see which topics use the most bandwidth. **Statistics** lets you sort the matching topics and export them to CSV.
+
+[How to read Traffic and investigate a spike](docs/traffic.md)
+
 ## Build a dashboard
 
 Click **Add to Dashboard** on a numeric message or choose a field from a JSON payload. Set a unit and pick a line or bar chart. Adjust the shared time window or pause all charts together to compare values at the same moment.
@@ -94,6 +100,7 @@ Click **Add to Dashboard** on a numeric message or choose a field from a JSON pa
 | --- | --- |
 | **Appearance** | Choose light or dark mode, an accent color and English or Dutch. |
 | **Inspector** | Set defaults for JSON, terminal wrapping and message history. |
+| **Traffic** | Choose the initial view, time window, visible nodes, motion, history and refresh interval. |
 | **Advanced** | Find your settings file, export your setup or import it on another computer. |
 | **About** | Click the version to copy build details. On macOS and Windows, check for updates or manage automatic checks. |
 
