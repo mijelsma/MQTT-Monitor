@@ -235,10 +235,11 @@ impl Workspace {
             .when(selected, |row| {
                 row.child(
                     div()
+                        .debug_selector(|| format!("mqtt-topic-selection-{id}"))
                         .absolute()
                         .left_0()
-                        .top(px(6.0))
-                        .bottom(px(6.0))
+                        .top_0()
+                        .bottom_0()
                         .w(px(2.5))
                         .rounded_full()
                         .bg(accent),
@@ -495,7 +496,7 @@ mod tests {
     use super::*;
 
     #[gpui_kit::test]
-    fn activity_fills_the_row_on_the_first_frame_after_density_changes(
+    fn activity_and_selection_span_the_row_after_density_changes(
         cx: &mut gpui_kit::TestAppContext,
     ) {
         use crate::preferences::{Preferences, StartupConnection};
@@ -531,6 +532,7 @@ mod tests {
                     ..Default::default()
                 };
                 let mut view = Workspace::from_preferences(window, cx, None, preferences, None);
+                view.tree_cursor = Some(1);
                 view.monitor.outline = std::sync::Arc::from([TopicOutlineRow {
                     id: 1,
                     depth: 0,
@@ -551,6 +553,9 @@ mod tests {
             let bounds = cx.debug_bounds("mqtt-topic-row-1").unwrap();
             let pulse = cx.debug_bounds("mqtt-topic-pulse-1").unwrap();
             assert_eq!(pulse, bounds, "compact = {compact}");
+            let marker = cx.debug_bounds("mqtt-topic-selection-1").unwrap();
+            assert_eq!(marker.origin, bounds.origin, "compact = {compact}");
+            assert_eq!(marker.bottom(), bounds.bottom(), "compact = {compact}");
         }
     }
 
