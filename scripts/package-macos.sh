@@ -13,6 +13,15 @@ plutil -replace CFBundleIdentifier -string com.micheljelsma.mqttmonitor "$plist"
 plutil -replace LSMinimumSystemVersion -string 15.0 "$plist"
 plutil -replace CFBundleShortVersionString -string "${MQTT_RELEASE_VERSION%%-*}" "$plist"
 plutil -replace CFBundleVersion -string "$MQTT_BUILD_NUMBER" "$plist"
+if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+  # Exercise the universal bundle and DMG layout without using Apple credentials.
+  codesign --force --sign - "$app"
+  codesign --verify --deep --strict "$app"
+  ln -s /Applications "$out/Applications"
+  hdiutil create -volname "MQTT Monitor" -srcfolder "$out" -format UDZO "$dmg"
+  python3 scripts/release.py macos "$dmg"
+  exit 0
+fi
 codesign --force --options runtime --timestamp --sign "$MACOS_DEVELOPER_ID_APPLICATION" "$app"
 codesign --verify --deep --strict "$app"
 notarize() {

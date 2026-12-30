@@ -79,5 +79,5 @@ if __name__ == "__main__":
     if args.platform == "sign":
         sign(args.source)
     else:
-        describe(args.source, Path("dist/github-release"), args.platform, os.environ["GITHUB_REF_NAME"],
+        describe(args.source, Path("dist/github-release"), args.platform, "v" + os.environ["MQTT_RELEASE_VERSION"],
                  int(os.environ["MQTT_BUILD_NUMBER"]))

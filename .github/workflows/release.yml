@@ -2,11 +2,12 @@ name: Desktop release
 
 on:
   push:
+    branches: ['feature/rust-port']
     tags: ['v*']
 
 concurrency:
-  group: desktop-release
-  cancel-in-progress: false
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 permissions:
   contents: read
@@ -27,7 +28,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = mijelsma/MQTT-Monitor
-          version="$(python3 scripts/desktop_release_contract.py --tag "$GITHUB_REF_NAME" --print version)"
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag=v2.0.0-beta.0; fi
+          version="$(python3 scripts/desktop_release_contract.py --tag "$tag" --print version)"
           [[ "$version" =~ ^[2-9][0-9]*\. || "$version" =~ ^[1-9][0-9]+\. ]]
           [[ "$MQTT_UPDATE_PUBLIC_KEY" =~ ^[a-f0-9]{64}$ ]]
           echo "value=$version" >> "$GITHUB_OUTPUT"
@@ -74,6 +77,9 @@ jobs:
           & $env:INNO_COMPILER "windows\installer\mqtt_monitor.iss"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/release.py windows "windows\installer\MQTT-Monitor-Setup.exe"
+      - name: Upgrade a disposable v1.1.1 installation
+        shell: pwsh
+        run: ./scripts/test-windows-upgrade.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: mqtt-monitor-windows
@@ -102,12 +108,13 @@ jobs:
             cargo +1.100.1 build --manifest-path desktop/Cargo.toml --release --locked --target "$arch-apple-darwin"
           done
       - name: Install signing and notarization credentials
+        if: github.ref_type == 'tag'
         env:
-        MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
-        MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
-        MACOS_NOTARY_API_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_API_KEY_P8_BASE64 }}
-        MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-        MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
+          MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
+          MACOS_NOTARY_API_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_API_KEY_P8_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
         shell: bash
         run: |
           set -euo pipefail
@@ -146,14 +153,38 @@ jobs:
           path: dist/github-release
           if-no-files-found: error
       - name: Remove temporary macOS credentials
-        if: always()
+        if: always() && github.ref_type == 'tag'
         shell: bash
         run: |
           security delete-keychain "$MACOS_KEYCHAIN" || true
           rm -f "$RUNNER_TEMP/mqtt-monitor-developer-id.p12" "$RUNNER_TEMP/AuthKey.p8"
 
+  verify-upgrade:
+    needs: [release-context, windows, macos]
+    runs-on: ubuntu-24.04
+    env:
+      MQTT_RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.1.1
+          path: legacy
+          sparse-checkout: lib/core/update
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mqtt-monitor-*
+          path: release-assets
+          merge-multiple: true
+      - name: Test the actual v1.1.1 release selector and descriptor parser
+        run: |
+          python3 scripts/assemble_github_release.py --tag "v$MQTT_RELEASE_VERSION" --repository "$GITHUB_REPOSITORY" --assets release-assets
+          bash scripts/test-flutter-upgrade.sh legacy release-assets
+
   github-release:
-    needs: [windows, macos]
+    if: github.ref_type == 'tag'
+    needs: verify-upgrade
     runs-on: ubuntu-24.04
     permissions:
       contents: write
