@@ -29,6 +29,7 @@ security-framework = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+plist = "1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

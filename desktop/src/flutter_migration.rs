@@ -80,15 +80,14 @@ fn read_plist(path: &Path) -> Result<Value> {
     if metadata.len() > MAX_PLIST_BYTES {
         bail!("The Flutter preferences file is too large to import.");
     }
-    let output = std::process::Command::new("/usr/bin/plutil")
-        .args(["-convert", "json", "-o", "-"])
-        .arg(path)
-        .output()
-        .context("macOS could not read the Flutter preferences file")?;
-    if !output.status.success() {
-        bail!("macOS could not decode the Flutter preferences file.");
-    }
-    serde_json::from_slice(&output.stdout).context("Invalid Flutter preferences format")
+    // AppKit can add binary data alongside Flutter settings, which prevents
+    // plutil from exporting the whole plist as JSON. Read only Flutter keys.
+    let mut prefs = plist::Value::from_file(path).context("Invalid Flutter preferences format")?;
+    let entries = prefs
+        .as_dictionary_mut()
+        .context("Expected a Flutter preferences dictionary")?;
+    entries.retain(|key, _| key.starts_with("flutter."));
+    Ok(serde_json::to_value(entries)?)
 }
 
 fn field<'a>(data: &'a Value, key: &str) -> Option<&'a Value> {
@@ -671,10 +670,16 @@ mod tests {
 <plist version="1.0"><dict>
 <key>flutter.broker.profiles</key><string>[]</string>
 <key>flutter.settings.themeMode</key><string>dark</string>
+<key>NSWindowData</key><data>AAECAwQ=</data>
 </dict></plist>"#;
         std::fs::write(&path, xml).unwrap();
         let imported = convert(&read_plist(&path).unwrap()).unwrap().unwrap();
         assert!(matches!(imported.appearance, Appearance::Dark));
-        assert_eq!(std::fs::read_to_string(path).unwrap(), xml);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), xml);
+        let plist = plist::Value::from_file(&path).unwrap();
+        plist.to_file_binary(&path).unwrap();
+        let data = read_plist(&path).unwrap();
+        assert!(data.get("NSWindowData").is_none());
+        assert_eq!(text(&data, "settings.themeMode"), Some("dark"));
     }
 }
