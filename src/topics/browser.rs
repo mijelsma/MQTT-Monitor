@@ -169,8 +169,7 @@ impl TopicBrowser {
                     topics,
                     messages: activity.messages,
                     preview: node
-                        .message
-                        .as_ref()
+                        .current()
                         .and_then(|message| message.payload.as_deref())
                         .map(topic_preview),
                     activity_ms: activity.last_received,
@@ -208,6 +207,9 @@ impl TopicFilter {
     }
 
     fn matches_topic(&self, topic: &str, node: &super::Node) -> bool {
+        if node.cleared {
+            return false;
+        }
         let preview = if self.query.includes_preview() {
             node.message
                 .as_ref()
@@ -431,6 +433,80 @@ mod tests {
                 options,
             )
             .expect("a new viewport")
+    }
+
+    #[test]
+    fn clearing_a_retained_topic_prunes_only_empty_branches_and_survives_echoes() {
+        let mut store = TopicStore::default();
+        let topic = "lab//target";
+        let mut browser = TopicBrowser::default();
+        let options = BrowserOptions {
+            expand_all: true,
+            ..Default::default()
+        };
+        store.ingest(topic, Bytes::from_static(b"old"), QoS::AtLeastOnce, true);
+        let id = store.topics[topic];
+        ingest(&mut store, "lab/other", "sibling");
+        let before = browse(&mut browser, &store, request("", 0), options);
+        assert_eq!(before.index.len(), 4);
+        assert!(store.is_current_retained(id, 1, topic));
+        store.hide_cleared_topic(topic);
+        store.hide_cleared_topic(topic);
+        assert!(!store.is_current_retained(id, 1, topic));
+        let hidden = browse(&mut browser, &store, request("", 0), options);
+        assert_eq!(hidden.snapshot.topics, 1);
+        assert_eq!(hidden.index.len(), 2);
+        assert_eq!(hidden.index[1].label.as_ref(), "other");
+        assert_eq!((hidden.rows[0].topics, hidden.rows[0].messages), (1, 1));
+        assert!(store.detail(id, None).is_none());
+        for retain in [false, true] {
+            store.ingest(topic, Bytes::new(), QoS::AtLeastOnce, retain);
+            let result = browse(&mut browser, &store, request("target", 0), options);
+            assert!(result.index.is_empty());
+            assert_eq!(result.matching_topics, Some(0));
+        }
+        ingest(&mut store, topic, "new");
+        let after = browse(&mut browser, &store, request("", 0), options);
+        assert_eq!(after.snapshot.topics, 2);
+        assert_eq!(after.index.len(), 4);
+        assert_eq!(store.topics[topic], id);
+        assert_eq!(store.payload(id, 1).unwrap().as_ref(), b"old");
+        assert_eq!(after.rows[0].messages, 3);
+    }
+
+    #[test]
+    fn cleared_parent_stays_as_a_folder_only_while_it_has_visible_children() {
+        let mut store = TopicStore::default();
+        let options = BrowserOptions {
+            expand_all: true,
+            ..Default::default()
+        };
+        let mut browser = TopicBrowser::default();
+        for path in ["a", "a/b"] {
+            store.ingest(path, Bytes::from_static(b"stored"), QoS::AtLeastOnce, true);
+        }
+        store.hide_cleared_topic("a");
+        let view = browse(&mut browser, &store, request("", 0), options);
+        assert_eq!(view.index.len(), 2);
+        assert!(view.index[0].has_children);
+        assert!(view.rows[0].preview.is_none());
+        assert_eq!(view.rows[0].topics, 1);
+        assert_eq!(view.rows[0].messages, 1);
+        store.hide_cleared_topic("a/b");
+        let empty = browse(&mut browser, &store, request("", 0), options);
+        assert!(empty.index.is_empty());
+        assert_eq!(empty.snapshot.topics, 0);
+        ingest(&mut store, "a", "again");
+        let leaf = browse(&mut browser, &store, request("", 0), options);
+        assert_eq!(leaf.index.len(), 1);
+        assert!(!leaf.index[0].has_children);
+        ingest(&mut store, "other", Bytes::new());
+        assert_eq!(
+            browse(&mut browser, &store, request("", 0), options)
+                .snapshot
+                .topics,
+            2
+        );
     }
 
     #[test]

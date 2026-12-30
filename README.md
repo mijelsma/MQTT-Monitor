@@ -80,7 +80,7 @@ Choose **Use topic in Publish** to fill in the selected topic, or enter one dire
 
 - **Shortcuts** save drafts for reuse. Click the star to save one. Loading a shortcut lets you review and edit it before sending.
 - **Variables** work in topics and payloads. For example, use `${site}/status` and define a different `site` for each broker.
-- **Retained ×** clears the stored message after confirmation by publishing an empty retained payload to the same topic.
+- **Retained ×** clears the stored value in one click and hides the topic until a new message with content arrives.
 
 ## Explore traffic
 

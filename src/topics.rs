@@ -165,10 +165,17 @@ struct Node {
     message: Option<Message>,
     messages: u64,
     own_messages: u64,
+    cleared: bool,
     history_limit: usize,
     activity_ms: u64,
     first_ms: u64,
     topics: u32,
+}
+
+impl Node {
+    fn current(&self) -> Option<&Message> {
+        self.message.as_ref().filter(|_| !self.cleared)
+    }
 }
 
 static NEXT_STORE_ID: AtomicU64 = AtomicU64::new(1);
@@ -315,6 +322,22 @@ impl TopicStore {
             return;
         };
         let row_id = id;
+        if self.nodes[id as usize].cleared {
+            // Live echoes of our empty retained PUBLISH can arrive without RETAIN.
+            // Count them as traffic but keep the tree clear, including duplicate echoes.
+            if payload.is_empty() {
+                self.traffic.record(
+                    id,
+                    self.sequence,
+                    crate::traffic::now_ms(),
+                    0,
+                    qos,
+                    retained,
+                );
+                return;
+            }
+            self.set_visible(id, true);
+        }
         if self.nodes[id as usize].own_messages == 0 {
             self.nodes[id as usize].history_limit = self.history_limit(topic);
         }
@@ -472,7 +495,7 @@ impl TopicStore {
             id = *self.nodes[id as usize].children.get(level)?;
             chain.push(id);
         }
-        Some(chain)
+        (self.nodes[id as usize].topics > 0).then_some(chain)
     }
 
     fn topic_node(&mut self, topic: &str) -> Option<NodeId> {
@@ -511,15 +534,51 @@ impl TopicStore {
         let name: Arc<str> = Arc::from(topic);
         self.nodes[parent as usize].topic = Some(name.clone());
         self.topics.insert(name, parent);
-        self.topology += 1;
         self.name_bytes += additional_bytes;
-        let result = parent;
-        while parent != 0 {
-            let node = &mut self.nodes[parent as usize];
-            node.topics += 1;
-            parent = node.parent;
+        self.set_visible(parent, true);
+        Some(parent)
+    }
+
+    pub(crate) fn is_current_retained(&self, id: NodeId, sequence: u64, topic: &str) -> bool {
+        self.nodes.get(id as usize).is_some_and(|node| {
+            node.topic.as_deref() == Some(topic)
+                && node
+                    .current()
+                    .is_some_and(|m| m.sequence == sequence && m.retained && m.payload_size > 0)
+        })
+    }
+
+    pub(crate) fn hide_cleared_topic(&mut self, topic: &str) {
+        if let Some(&id) = self.topics.get(topic)
+            && !self.nodes[id as usize].cleared
+        {
+            self.set_visible(id, false);
         }
-        Some(result)
+    }
+
+    // Keep IDs and history stable. A cleared node may still route to visible descendants.
+    fn set_visible(&mut self, mut id: NodeId, visible: bool) {
+        self.topology += 1;
+        let topic = &mut self.nodes[id as usize];
+        topic.cleared = !visible;
+        let messages = topic.own_messages;
+        loop {
+            let node = &mut self.nodes[id as usize];
+            if visible {
+                node.topics += 1;
+            } else {
+                node.topics -= 1;
+            }
+            if id == 0 {
+                break;
+            }
+            if visible {
+                node.messages += messages;
+            } else {
+                node.messages -= messages;
+            }
+            id = node.parent;
+        }
     }
 
     pub(crate) fn snapshot(
@@ -575,7 +634,10 @@ impl TopicStore {
                 }
                 let node = &self.nodes[id as usize];
                 let depth = children.len() as u32 - 1;
-                let has_children = !node.children.is_empty();
+                if node.topics == 0 {
+                    continue;
+                }
+                let has_children = node.topics > u32::from(node.current().is_some());
                 let expanded = has_children && (expanded.contains(&id) != expand_all);
                 if expanded {
                     children.push(node.children.values());
@@ -604,12 +666,11 @@ impl TopicStore {
             label: entry.label.to_string(),
             expanded: entry.expanded,
             has_children: entry.has_children,
-            has_message: node.message.is_some(),
+            has_message: node.current().is_some(),
             messages: counts.1,
             topics: counts.0,
             preview: node
-                .message
-                .as_ref()
+                .current()
                 .and_then(|message| message.payload.as_deref())
                 .map(preview),
         }
@@ -628,7 +689,7 @@ impl TopicStore {
             connection,
             notice,
             received: self.received,
-            topics: self.topics.len() as u32,
+            topics: self.nodes[0].topics,
             untracked_messages: self.untracked_messages,
             buffered_bytes: self.payload_bytes as u64,
             rows,
@@ -658,6 +719,9 @@ impl TopicStore {
     fn matching_nodes(&self, query: &TopicQuery) -> HashSet<NodeId> {
         let mut matches = HashSet::new();
         for (topic, id) in &self.topics {
+            if self.nodes[*id as usize].cleared {
+                continue;
+            }
             let preview = if query.includes_preview() {
                 self.nodes[*id as usize]
                     .message
@@ -679,7 +743,7 @@ impl TopicStore {
 
     pub(crate) fn detail(&self, id: u32, since_revision: Option<u64>) -> Option<SelectedMessage> {
         let node = self.nodes.get(id as usize)?;
-        let message = node.message.as_ref()?;
+        let message = node.current()?;
         if since_revision == Some(message.revision) {
             return None;
         }

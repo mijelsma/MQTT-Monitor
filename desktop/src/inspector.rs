@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::component::{
     Disableable, Icon, IconName, Sizable, WindowExt,
-    button::{Button, ButtonVariant, ButtonVariants},
+    button::{Button, ButtonVariants},
     collapsible::Collapsible,
     input::{Editor, Input},
     list::ListItem,
@@ -588,40 +588,50 @@ impl Workspace {
         let session = std::sync::Arc::downgrade(session);
         let seq = message.sequence;
         let topic = message.topic.clone();
-        let broker = self.preferences.broker().name.clone();
-        badge.pr(px(2.)).child(Button::new("remove-retained")
-            .debug_selector(||"mqtt-remove-retained".into()).ghost().with_size(px(19.)).rounded_full()
-            .icon(IconName::Close).text_color(theme.success)
-            .tooltip(tr("Clear retained message")).accessibility_label(tr("Clear retained message"))
-            .on_click(cx.listener(move |_,_,window,cx| {
-                let view=cx.entity().downgrade();
-                let session=session.clone();
-                let topic=topic.clone();
-                let description=format!("{broker}\n{topic}\n\n{}",tr("This clears the stored value on the broker. Subscribers will receive an empty message. Local history is kept."));
-                window.open_alert_dialog(cx,move |dialog,_,_|{
-                    let view=view.clone();
-                    let session=session.clone();
-                    let topic=topic.clone();
-                    dialog.confirm().title(tr("Clear retained message?")).description(description.clone())
-                    .ok_text(tr("Clear retained message")).cancel_text(tr("Cancel")).ok_variant(ButtonVariant::Danger)
-                    .on_ok(move |_,_,cx| {
-                        let _=view.update(cx,|view,cx| {
-                            let active=view.monitor.session.as_ref().filter(|current|session.ptr_eq(&std::sync::Arc::downgrade(current)));
-                            if let Some(active)=active && view.monitor.selected==Some(id) && view.monitor.history_sequence.is_none()
-                                && active.connection_state()==mqtt_monitor::ConnectionState::Connected
-                                && active.detail(id,None).is_some_and(|m|m.sequence==seq && m.topic==topic && m.retained && m.payload_size>0) {
-                                match active.clear_retained(topic.clone()) {
-                                    Ok(())=>view.report(tr("Retained message removal queued.").into(),false,cx),
-                                    Err(e)=>view.report(e.to_string(),true,cx),
-                                }
-                            } else {
-                                view.report(tr("The connection or message changed. Nothing was cleared.").into(),true,cx);
+        badge
+            .pr(px(2.))
+            .child(
+                Button::new("remove-retained")
+                    .debug_selector(|| "mqtt-remove-retained".into())
+                    .ghost()
+                    .with_size(px(19.))
+                    .rounded_full()
+                    .icon(IconName::Close)
+                    .text_color(theme.success)
+                    .tooltip(tr("Remove retained value from broker and topic tree"))
+                    .accessibility_label(tr("Remove retained value from broker and topic tree"))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        let result = if let Some(active) = &view.monitor.session
+                            && session.ptr_eq(&std::sync::Arc::downgrade(active))
+                            && view.monitor.selected == Some(id)
+                            && view.monitor.history_sequence.is_none()
+                        {
+                            active.clear_retained_if_current(topic.clone(), id, seq)
+                        } else {
+                            Ok(false)
+                        };
+                        match result {
+                            Ok(true) => {
+                                view.reset_message_history();
+                                view.monitor.select(None);
+                                view.monitor.restart_outline();
+                                view.tree_cursor = None;
+                                view.compact_inspector = false;
+                                view.tree_focus.focus(window, cx);
+                                view.sync_open_topic();
+                                cx.notify();
                             }
-                        });
-                        true
-                    })
-                });
-            }))).into_any_element()
+                            Ok(false) => view.report(
+                                tr("The connection or message changed. Nothing was cleared.")
+                                    .into(),
+                                true,
+                                cx,
+                            ),
+                            Err(e) => view.report(e.to_string(), true, cx),
+                        }
+                    })),
+            )
+            .into_any_element()
     }
 
     fn json_preview(&self, json: &crate::monitor::JsonPreview, theme: Palette) -> AnyElement {

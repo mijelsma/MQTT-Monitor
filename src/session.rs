@@ -145,12 +145,54 @@ impl MonitorSession {
 
     /// MQTT 3.1.1 and 5 clear a stored value with an empty retained PUBLISH.
     pub fn clear_retained(&self, topic: String) -> Result<(), MonitorError> {
-        self.publish(topic, Vec::new(), QoS::AtLeastOnce, true)
+        self.queue_retained_clear(topic, None).map(|_| ())
     }
 
     /// Enqueues a publish on the active MQTT connection.
     pub fn publish(
         &self,
+        topic: String,
+        payload: Vec<u8>,
+        qos: QoS,
+        retained: bool,
+    ) -> Result<(), MonitorError> {
+        let state = self.state.lock().expect("session state lock");
+        self.enqueue(&state, topic, payload, qos, retained)
+    }
+}
+
+impl MonitorSession {
+    /// Reject a click from a stale inspector before enqueueing the destructive publish.
+    pub fn clear_retained_if_current(
+        &self,
+        topic: String,
+        id: u32,
+        sequence: u64,
+    ) -> Result<bool, MonitorError> {
+        self.queue_retained_clear(topic, Some((id, sequence)))
+    }
+
+    fn queue_retained_clear(
+        &self,
+        topic: String,
+        expected: Option<(u32, u64)>,
+    ) -> Result<bool, MonitorError> {
+        let mut state = self.state.lock().expect("session state lock");
+        if let Some((id, sequence)) = expected
+            && !state.topics.is_current_retained(id, sequence, &topic)
+        {
+            return Ok(false);
+        }
+        // Keep the worker from processing our own echo between enqueue and hide.
+        self.enqueue(&state, topic.clone(), Vec::new(), QoS::AtLeastOnce, true)?;
+        state.topics.hide_cleared_topic(&topic);
+        state.revision += 1;
+        Ok(true)
+    }
+
+    fn enqueue(
+        &self,
+        state: &SessionState,
         topic: String,
         payload: Vec<u8>,
         qos: QoS,
@@ -163,16 +205,10 @@ impl MonitorSession {
         if topic.len() + payload.len() > MAX_PACKET_SIZE as usize - 16 {
             return Err(MonitorError::PublishTooLarge);
         }
-        if *self.stop.borrow() {
+        if *self.stop.borrow() || state.connection != ConnectionState::Connected {
             return Err(MonitorError::NotConnected);
         }
-        let publisher = self
-            .state
-            .lock()
-            .expect("session state lock")
-            .publisher
-            .clone()
-            .ok_or(MonitorError::NotConnected)?;
+        let publisher = state.publisher.as_ref().ok_or(MonitorError::NotConnected)?;
         let accepted = match publisher {
             Publisher::Mqtt311(client) => client
                 .try_publish(topic, qos_v311(qos), retained, payload)

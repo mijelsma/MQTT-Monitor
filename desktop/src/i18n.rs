@@ -584,12 +584,9 @@ pub fn tr(english: &'static str) -> &'static str {
         "Click a level to copy it. Drag to select text." => {
             "Klik op een niveau om het te kopiëren. Sleep om tekst te selecteren."
         }
-        "Clear retained message" => "Bewaard bericht wissen",
-        "Clear retained message?" => "Bewaard bericht wissen?",
-        "This clears the stored value on the broker. Subscribers will receive an empty message. Local history is kept." => {
-            "Dit wist de bewaarde waarde op de broker. Abonnees ontvangen een leeg bericht. De lokale historie blijft behouden."
+        "Remove retained value from broker and topic tree" => {
+            "Bewaarde waarde van de broker en uit de topicboom verwijderen"
         }
-        "Retained message removal queued." => "Wisverzoek in de wachtrij gezet.",
         "The connection or message changed. Nothing was cleared." => {
             "De verbinding of het bericht is gewijzigd. Er is niets gewist."
         }

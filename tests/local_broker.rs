@@ -281,15 +281,36 @@ fn clearing_retained_notifies_listeners_and_stops_replay() {
         let listener = connect();
         wait_until(|| listener.snapshot(outline("")).unwrap().received == 1);
         let id = listener.snapshot(outline("")).unwrap().rows[0].id;
-        assert!(listener.detail(id, None).unwrap().retained);
-        listener.clear_retained(topic.clone()).unwrap();
+        let message = listener.detail(id, None).unwrap();
+        assert!(message.retained);
+        assert!(
+            !listener
+                .clear_retained_if_current(topic.clone(), id, message.sequence + 1)
+                .unwrap()
+        );
+        assert_eq!(listener.snapshot(outline("")).unwrap().topics, 1);
+        assert!(
+            listener
+                .clear_retained_if_current(topic.clone(), id, message.sequence)
+                .unwrap()
+        );
+        assert!(listener.snapshot(outline("")).unwrap().rows.is_empty());
         wait_until(|| listener.snapshot(outline("")).unwrap().received == 2);
-        assert_eq!(listener.detail(id, None).unwrap().payload_size, 0);
+        assert!(listener.detail(id, None).is_none());
+        assert!(listener.snapshot(outline(&topic)).unwrap().rows.is_empty());
+        wait_until(|| publisher.snapshot(outline("")).unwrap().received == 2);
+        let other_id = publisher.snapshot(outline("")).unwrap().rows[0].id;
+        assert_eq!(publisher.detail(other_id, None).unwrap().payload_size, 0);
         let fresh = connect();
         publisher
             .publish(topic.clone(), b"live".to_vec(), QoS::AtLeastOnce, false)
             .unwrap();
         wait_until(|| fresh.snapshot(outline("")).unwrap().received > 0);
+        wait_until(|| listener.snapshot(outline("")).unwrap().topics == 1);
+        assert_eq!(
+            listener.detail(id, None).unwrap().preview.as_deref(),
+            Some("live")
+        );
         let snapshot = fresh.snapshot(outline("")).unwrap();
         assert_eq!(snapshot.received, 1);
         assert_eq!(
