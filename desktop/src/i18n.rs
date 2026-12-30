@@ -616,9 +616,7 @@ pub fn tr(english: &'static str) -> &'static str {
         "Leave blank to keep the saved password." => {
             "Laat leeg om het bewaarde wachtwoord te behouden."
         }
-        "Anyone who can read settings.json or its backups can see this password." => {
-            "Iedereen die settings.json of een back-up kan lezen, kan dit wachtwoord zien."
-        }
+        "Saved password" => "Bewaard wachtwoord",
         _ => english,
     }
 }

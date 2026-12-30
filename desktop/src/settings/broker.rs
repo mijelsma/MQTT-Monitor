@@ -116,7 +116,7 @@ pub struct BrokerEditor {
     client_id: Entity<InputState>,
     username: Entity<InputState>,
     password: Entity<InputState>,
-    show_password: bool,
+    loading_password: bool,
     remove_password: bool,
     subscription: Option<SubscriptionEditor>,
 }
@@ -131,6 +131,12 @@ struct SubscriptionEditor {
 }
 
 impl BrokerEditor {
+    fn mask_password(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.loading_password = false;
+        self.password
+            .update(cx, |input, cx| input.set_masked(true, window, cx));
+    }
+
     fn subscriptions(&self) -> &[BrokerSubscription] {
         self.draft
             .subscriptions
@@ -226,11 +232,22 @@ impl Workspace {
             ),
             password: cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(tr("Optional"))
+                    .placeholder(if broker.password_ref.is_some() {
+                        tr("Saved password")
+                    } else {
+                        tr("Optional")
+                    })
+                    .default_value(
+                        broker
+                            .password
+                            .as_ref()
+                            .map(|value| value.0.clone())
+                            .unwrap_or_default(),
+                    )
                     .masked(true)
             }),
             draft: broker,
-            show_password: false,
+            loading_password: false,
             remove_password: false,
             subscription: None,
         })));
@@ -330,9 +347,16 @@ impl Workspace {
                     .segmented()
                     .selected_index(editor.tab as usize)
                     .children(tabs)
-                    .on_click(cx.listener(|view, index: &usize, _, cx| {
-                        if let Some(tab) = BrokerTab::ALL.get(*index).copied() {
-                            view.update_broker_editor(cx, |editor| editor.tab = tab);
+                    .on_click(cx.listener(|view, index: &usize, window, cx| {
+                        if let Some(tab) = BrokerTab::ALL.get(*index).copied()
+                            && let Some(Editor::Broker(editor)) = &mut view.editor
+                        {
+                            if tab != BrokerTab::Security {
+                                editor.mask_password(window, cx);
+                            }
+                            editor.tab = tab;
+                            view.notice = None;
+                            cx.notify();
                         }
                     })),
             )
@@ -494,6 +518,61 @@ impl Workspace {
             .into_any_element()
     }
 
+    fn toggle_password_visibility(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Editor::Broker(editor)) = &mut self.editor else {
+            return;
+        };
+        if editor.remove_password || editor.loading_password {
+            return;
+        }
+        let input = editor.password.read(cx);
+        let reference = editor
+            .draft
+            .password_ref
+            .as_ref()
+            .filter(|_| input.presentation().is_masked() && input.value().is_empty());
+        let Some(reference) = reference.cloned() else {
+            editor
+                .password
+                .update(cx, |state, cx| state.toggle_masked(window, cx));
+            cx.notify();
+            return;
+        };
+
+        // A v1 profile may not have connected yet. Only read the old credential
+        // on request, and ignore the result if the user left or started typing.
+        editor.loading_password = true;
+        let field = editor.password.downgrade();
+        let read = cx
+            .background_executor()
+            .spawn(async move { crate::credentials::read(&reference) });
+        cx.spawn_in(window, async move |this, cx| {
+            let value = read.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                let Some(Editor::Broker(editor)) = &mut view.editor else {
+                    return;
+                };
+                if editor.password.downgrade() != field || !editor.loading_password {
+                    return;
+                }
+                editor.loading_password = false;
+                cx.notify();
+                if !editor.password.read(cx).value().is_empty() {
+                    return;
+                }
+                match value {
+                    Ok(value) => editor.password.update(cx, |state, cx| {
+                        state.set_value(value, window, cx);
+                        state.set_masked(false, window, cx);
+                    }),
+                    Err(error) => view.report(error.to_string(), true, cx),
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn broker_security_fields(
         &self,
         editor: &BrokerEditor,
@@ -501,42 +580,91 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let saved_password = editor.draft.password_ref.is_some() || editor.draft.password.is_some();
+        let masked = editor.password.read(cx).presentation().is_masked();
+        let action = if masked {
+            tr("Show password")
+        } else {
+            tr("Hide password")
+        };
+        let password_field = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme.secondary)
+                    .child(tr("Password")),
+            )
+            .child(
+                Input::new(&editor.password)
+                    .disabled(editor.remove_password)
+                    .suffix(
+                        Button::new("broker-password-visibility")
+                            .debug_selector(|| "mqtt-password-visibility".into())
+                            .xsmall()
+                            .ghost()
+                            .icon(if masked {
+                                IconName::Eye
+                            } else {
+                                IconName::EyeOff
+                            })
+                            .tooltip(action)
+                            .disabled(editor.remove_password || editor.loading_password)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.toggle_password_visibility(window, cx)
+                            })),
+                    ),
+            );
+        let auth = theme
+            .surface()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(field(theme, tr("Username"), &editor.username))
+            .child(password_field)
+            .when(saved_password, |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(12.))
+                                .text_color(theme.secondary)
+                                .child(if editor.remove_password {
+                                    tr("Saved password will be removed.")
+                                } else {
+                                    tr("Leave blank to keep the saved password.")
+                                }),
+                        )
+                        .child(
+                            Button::new("broker-clear-password")
+                                .small()
+                                .outline()
+                                .label(if editor.remove_password {
+                                    tr("Keep password")
+                                } else {
+                                    tr("Remove password")
+                                })
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    if let Some(Editor::Broker(editor)) = &mut view.editor {
+                                        editor.remove_password = !editor.remove_password;
+                                        editor.mask_password(window, cx);
+                                        view.notice = None;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                )
+            });
         div().debug_selector(|| "mqtt-broker-security".into()).flex().flex_col().gap_3()
             .child(section_title(theme, tr("Authentication")))
-            .child(theme.surface().p_4().flex().flex_col().gap_3()
-                .child(field(theme, tr("Username"), &editor.username))
-                .child(div().flex().flex_col().gap_1()
-                    .child(div().text_size(px(12.0)).text_color(theme.secondary).child(tr("Password")))
-                    .child(Input::new(&editor.password).suffix(
-                        Button::new("broker-password-visibility")
-                            .xsmall().ghost()
-                            .icon(if editor.show_password { IconName::EyeOff } else { IconName::Eye })
-                            .tooltip(if editor.show_password { tr("Hide password") } else { tr("Show password") })
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                if let Some(Editor::Broker(editor)) = &mut view.editor {
-                                    editor.show_password = !editor.show_password;
-                                    editor.password.update(cx, |state, cx| {
-                                        state.set_masked(!editor.show_password, window, cx);
-                                    });
-                                    cx.notify();
-                                }
-                            }))
-                    )))
-                .when(!editor.remove_password,|card|card.child(div()
-                    .rounded(px(7.)).p_2().bg(gpui_kit::Hsla::from(theme.amber).opacity(0.10))
-                    .text_size(px(12.)).text_color(theme.amber)
-                    .child(tr("Anyone who can read settings.json or its backups can see this password."))))
-                .when(saved_password, |card| {
-                    card.child(div().flex().items_center().gap_2()
-                        .child(div().flex_1().text_size(px(12.0)).text_color(theme.secondary).child(
-                            if editor.remove_password { tr("Saved password will be removed.") } else { tr("Leave blank to keep the saved password.") }
-                        ))
-                        .child(Button::new("broker-clear-password").small().outline()
-                            .label(if editor.remove_password { tr("Keep password") } else { tr("Remove password") })
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.update_broker_editor(cx, |editor| editor.remove_password = !editor.remove_password);
-                            }))))
-                }))
+            .child(auth)
             .child(section_title(theme, tr("Transport security")))
             .child(theme.surface()
                 .child(setting_row(theme, tr("Use TLS"), tr("Encrypt the connection to the broker."),
@@ -844,8 +972,8 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(field(theme, tr("Topic filter"), &sub.filter))
-                            .child(field(theme, tr("Display name"), &sub.name)),
+                            .child(field(theme, tr("Display name"), &sub.name))
+                            .child(field(theme, tr("Topic filter"), &sub.filter)),
                     )
                     .child(setting_row(
                         theme,
@@ -1183,6 +1311,29 @@ mod tests {
                 );
                 assert!(!format!("{:?}", saved.broker()).contains("synthetic secret"));
                 view.edit_broker(Some(0), None, window, cx);
+                view.update_broker_editor(cx, |e| e.tab = BrokerTab::Security);
+            });
+            window.draw(cx).clear(cx);
+        });
+        let check_password = |view: &Workspace, cx: &App, masked: bool| {
+            let Some(Editor::Broker(editor)) = &view.editor else {
+                panic!()
+            };
+            let password = editor.password.read(cx);
+            assert!(password.value().as_ref() == " synthetic secret ");
+            assert_eq!(password.presentation().is_masked(), masked);
+        };
+        workspace.read_with(cx, |view, cx| check_password(view, cx, true));
+        for masked in [false, true, false] {
+            let eye = cx.debug_bounds("mqtt-password-visibility").unwrap();
+            cx.simulate_click(eye.center(), Default::default());
+            workspace.read_with(cx, |view, cx| check_password(view, cx, masked));
+        }
+        let tab = cx.debug_bounds("mqtt-broker-tab-0").unwrap();
+        cx.simulate_click(tab.center(), Default::default());
+        cx.update(|window, cx| {
+            workspace.update(cx, |view, cx| {
+                check_password(view, cx, true);
                 view.commit_broker_editor(cx).unwrap();
                 assert!(view.preferences.broker().password.is_some());
                 view.edit_broker(Some(0), None, window, cx);
