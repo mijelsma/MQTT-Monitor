@@ -143,6 +143,11 @@ impl MonitorSession {
         samples.into_iter().map(ChartSample::from).collect()
     }
 
+    /// MQTT 3.1.1 and 5 clear a stored value with an empty retained PUBLISH.
+    pub fn clear_retained(&self, topic: String) -> Result<(), MonitorError> {
+        self.publish(topic, Vec::new(), QoS::AtLeastOnce, true)
+    }
+
     /// Enqueues a publish on the active MQTT connection.
     pub fn publish(
         &self,

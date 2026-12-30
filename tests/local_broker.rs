@@ -256,6 +256,56 @@ fn round_trip(protocol: Protocol, publisher_protocol: &str) {
     });
 }
 
+#[test]
+#[ignore = "requires Mosquitto on 127.0.0.1:1884"]
+fn clearing_retained_notifies_listeners_and_stops_replay() {
+    for (protocol, name) in [(Protocol::Mqtt311, "311"), (Protocol::Mqtt5, "5")] {
+        let topic = format!("retained-{name}-{}", std::process::id());
+        let connect = || {
+            let client = MonitorSession::connect(BrokerProfile {
+                host: "127.0.0.1".into(),
+                port: 1884,
+                protocol,
+                filter: topic.clone(),
+                qos: QoS::AtLeastOnce,
+            })
+            .unwrap();
+            wait_until(|| client.connection_state() == ConnectionState::Connected);
+            client
+        };
+        let publisher = connect();
+        publisher
+            .publish(topic.clone(), b"old".to_vec(), QoS::AtLeastOnce, true)
+            .unwrap();
+        wait_until(|| publisher.snapshot(outline("")).unwrap().received == 1);
+        let listener = connect();
+        wait_until(|| listener.snapshot(outline("")).unwrap().received == 1);
+        let id = listener.snapshot(outline("")).unwrap().rows[0].id;
+        assert!(listener.detail(id, None).unwrap().retained);
+        listener.clear_retained(topic.clone()).unwrap();
+        wait_until(|| listener.snapshot(outline("")).unwrap().received == 2);
+        assert_eq!(listener.detail(id, None).unwrap().payload_size, 0);
+        let fresh = connect();
+        publisher
+            .publish(topic.clone(), b"live".to_vec(), QoS::AtLeastOnce, false)
+            .unwrap();
+        wait_until(|| fresh.snapshot(outline("")).unwrap().received > 0);
+        let snapshot = fresh.snapshot(outline("")).unwrap();
+        assert_eq!(snapshot.received, 1);
+        assert_eq!(
+            fresh
+                .detail(snapshot.rows[0].id, None)
+                .unwrap()
+                .preview
+                .as_deref(),
+            Some("live")
+        );
+        fresh.disconnect();
+        listener.disconnect();
+        publisher.disconnect();
+    }
+}
+
 fn outline(query: &str) -> OutlineRequest {
     OutlineRequest {
         query: query.to_owned(),

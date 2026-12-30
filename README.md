@@ -18,7 +18,7 @@ Connect to your brokers, follow messages as they arrive, inspect payloads and hi
 
 ## Inspect and compare messages
 
-In **Message**, drag over part of the topic path to select it and copy it with Cmd+C or Ctrl+C. The copy button still copies the entire topic. **Bytes** shows the buffered payload with hexadecimal offsets and an ASCII column. Narrow panes show eight bytes per row instead of sixteen.
+In **Message**, click a topic level to copy it, or drag over part of the topic path to select it and copy it with Cmd+C or Ctrl+C. The copy button still copies the entire topic. Use **Retained ×** on a current retained message to clear the broker’s stored value after confirmation. This sends an empty retained message to the exact topic. It leaves local history intact. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.\n\n**Bytes** shows the buffered payload with hexadecimal offsets and an ASCII column. Narrow panes show eight bytes per row instead of sixteen.
 
 For a complete JSON preview in **Message** or **History → Payload**, use **Minify** to collapse it to one line and **Prettify** to restore indentation. Both views use **Settings → Inspector → Payload reader → Prettify JSON** when you select a topic. The toolbar changes the format for the current topic only. Copy still uses the original payload.
 
