@@ -2,7 +2,9 @@
 
 ## Inspect and compare messages
 
-In **Message**, click a topic level to copy it, or drag over part of the topic path to select it and copy it with Cmd+C or Ctrl+C. The copy button still copies the entire topic. Use **Retained ×** on a current retained message to clear the broker’s stored value after confirmation. This sends an empty retained message to the exact topic. It leaves local history intact. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.
+In **Message**, hover over a level in the topic path to highlight it. Click once to copy just that level. For example, clicking `gateway` in `studio/gateway/logs` copies `gateway` without the slashes. To copy a custom selection, drag across the text and press **Cmd+C** or **Ctrl+C**. The copy button copies the entire topic.
+
+Use **Retained ×** on a current retained message to clear the broker’s stored value after confirmation. This sends an empty retained message to the exact topic. It leaves local history intact. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.
 
 **Bytes** shows the buffered payload with hexadecimal offsets and an ASCII column. Narrow panes show eight bytes per row instead of sixteen.
 
