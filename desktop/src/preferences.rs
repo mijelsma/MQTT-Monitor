@@ -340,6 +340,14 @@ pub struct ChartSource {
     pub style: ChartStyle,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalJson {
+    Original,
+    Pretty,
+    Minified,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -367,6 +375,9 @@ pub struct Preferences {
     pub default_panels: [bool; 4],
     pub last_panels: Option<[bool; 4]>,
     pub json_line_numbers: bool,
+    pub json_minified: bool,
+    pub terminal_wrap: bool,
+    pub terminal_json: TerminalJson,
     pub default_payload_bytes: bool,
     pub default_scope: Scope,
     pub default_match: WordMatch,
@@ -404,6 +415,9 @@ impl Default for Preferences {
             default_panels: [true, false, false, false],
             last_panels: None,
             json_line_numbers: true,
+            json_minified: false,
+            terminal_wrap: true,
+            terminal_json: TerminalJson::Original,
             default_payload_bytes: false,
             default_scope: Scope::Both,
             default_match: WordMatch::Any,
@@ -596,6 +610,9 @@ mod tests {
         assert!(settings.highlight_selection);
         assert!(settings.show_rate_graph);
         assert!(settings.json_line_numbers);
+        assert!(!settings.json_minified);
+        assert!(settings.terminal_wrap);
+        assert_eq!(settings.terminal_json, TerminalJson::Original);
         assert_eq!(settings.last_panels, None);
         assert!(!settings.default_payload_bytes);
         assert!(settings.startup_connection == StartupConnection::Connect);
@@ -668,6 +685,9 @@ mod tests {
         settings.topic_pulse = TopicPulse::Extended;
         settings.last_panels = Some([true, true, false, false]);
         settings.json_line_numbers = false;
+        settings.json_minified = true;
+        settings.terminal_wrap = false;
+        settings.terminal_json = TerminalJson::Minified;
         settings.default_panels[2] = true;
         settings
             .variables
@@ -682,6 +702,9 @@ mod tests {
         assert_eq!(reopened.topic_pulse.millis(), 1000);
         assert_eq!(reopened.last_panels, Some([true, true, false, false]));
         assert!(!reopened.json_line_numbers);
+        assert!(reopened.json_minified);
+        assert!(!reopened.terminal_wrap);
+        assert_eq!(reopened.terminal_json, TerminalJson::Minified);
         assert!(reopened.default_panels[2]);
         assert_eq!(
             reopened.interpolate("lab/${site}/temp").unwrap(),

@@ -1,22 +1,27 @@
 mod ansi;
 
+use std::cell::Cell;
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::component::{
     Disableable, IconName, Sizable,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
+    menu::{DropdownMenu, PopupMenuItem},
+    scroll::ScrollableElement,
 };
 use gpui_kit::{
     AnyElement, AppContext, ClipboardItem, Context, Entity, EntityId, FollowMode, FontWeight,
-    KeyDownEvent, ListAlignment, ListState, Subscription, Window, div, list, prelude::*, px, rgb,
+    KeyDownEvent, ListAlignment, ListState, Pixels, ScrollHandle, Subscription, Window,
+    assets::IconName as Glyph, div, list, prelude::*, px, rgb,
 };
 use mqtt_monitor::{ConnectionState, MonitorSession, TerminalEntry};
 
 use crate::icons::MonitorIcon;
 use crate::inspector::PAYLOAD_FONT;
-use crate::preferences::qos;
+use crate::preferences::{TerminalJson, qos};
 use crate::theme::Palette;
 use crate::workspace::{Page, Workspace};
 
@@ -31,7 +36,11 @@ pub(crate) struct Terminal {
     commands: VecDeque<String>,
     recall: Option<usize>,
     draft: String,
+    wrap: bool,
+    json: TerminalJson,
     scroll: ListState,
+    horizontal: ScrollHandle,
+    content_width: Rc<Cell<Pixels>>,
     lines: VecDeque<String>,
     bytes: usize,
     after: u64,
@@ -50,6 +59,18 @@ pub(crate) struct Update {
     limit: usize,
     after: u64,
     lines: Vec<String>,
+}
+
+fn display_line(raw: &str, format: TerminalJson) -> ansi::Line {
+    if format != TerminalJson::Original
+        && raw.trim_start().starts_with(['{', '['])
+        && serde_json::from_str::<serde_json::Value>(raw).is_ok()
+    {
+        let formatted =
+            crate::inspector_payload::format_json(raw, format == TerminalJson::Minified);
+        return ansi::decode(&formatted);
+    }
+    ansi::decode(raw)
 }
 
 fn log_text(entry: TerminalEntry) -> String {
@@ -83,6 +104,22 @@ impl Request {
 }
 
 impl Terminal {
+    pub(crate) fn set_wrap(&mut self, wrap: bool) {
+        self.wrap = wrap;
+        self.reflow();
+    }
+
+    pub(crate) fn set_json(&mut self, json: TerminalJson) {
+        self.json = json;
+        self.reflow();
+    }
+
+    fn reflow(&self) {
+        self.content_width.set(px(0.));
+        self.horizontal.set_offset(Default::default());
+        self.scroll.remeasure();
+    }
+
     pub fn apply(&mut self, update: Update) -> bool {
         if self.command.entity_id() != update.owner
             || (self.limit == update.limit && update.lines.is_empty())
@@ -116,6 +153,8 @@ impl Terminal {
     fn clear(&mut self) {
         self.lines.clear();
         self.bytes = 0;
+        self.content_width.set(px(0.));
+        self.horizontal.set_offset(Default::default());
         self.scroll.reset(0);
         self.scroll.set_follow_mode(FollowMode::Tail);
     }
@@ -197,7 +236,11 @@ impl Workspace {
             destination,
             command,
             _submit: submit,
+            wrap: self.preferences.terminal_wrap,
+            json: self.preferences.terminal_json,
             scroll,
+            horizontal: ScrollHandle::new(),
+            content_width: Default::default(),
             lines: VecDeque::new(),
             bytes: 0,
             after: 0,
@@ -269,27 +312,99 @@ impl Workspace {
         cx.notify();
     }
 
+    fn terminal_json_menu(
+        format: TerminalJson,
+        theme: Palette,
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let workspace = cx.weak_entity();
+        Button::new("terminal-json")
+            .debug_selector(|| "mqtt-terminal-json".into())
+            .small()
+            .ghost()
+            .icon(Glyph::Braces)
+            .when(wide, |b| {
+                b.label(match format {
+                    TerminalJson::Original => "JSON",
+                    TerminalJson::Pretty => "Pretty",
+                    TerminalJson::Minified => "Minified",
+                })
+            })
+            .dropdown_caret(true)
+            .tooltip("JSON formatting")
+            .when(format != TerminalJson::Original, |b| {
+                b.bg(theme.selected).text_color(theme.accent)
+            })
+            .dropdown_menu_with_anchor(gpui_kit::Anchor::TopRight, move |mut menu, _, _| {
+                for (choice, label) in [
+                    (TerminalJson::Original, "Original"),
+                    (TerminalJson::Pretty, "Prettify JSON"),
+                    (TerminalJson::Minified, "Minify JSON"),
+                ] {
+                    let view = workspace.clone();
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            div()
+                                .debug_selector(|| format!("mqtt-terminal-json-{choice:?}"))
+                                .child(label)
+                        })
+                        .accessibility_label(label)
+                        .checked(choice == format)
+                        .on_click(move |_, _, cx| {
+                            let _ = view.update(cx, |view, cx| {
+                                if let Some(terminal) = &mut view.terminal {
+                                    terminal.set_json(choice);
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                    );
+                }
+                menu
+            })
+    }
+
     pub(crate) fn terminal_view(
         &self,
         terminal: &Terminal,
         theme: Palette,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let connected = self.monitor.connection() == ConnectionState::Connected;
+        let wrap = terminal.wrap;
+        let format = terminal.json;
+        let wide = width >= 480.;
         let entity = cx.entity().downgrade();
+        let width = terminal.content_width.clone();
         let log = list(terminal.scroll.clone(), move |index, _, app| {
             let item = entity.upgrade().and_then(|view| {
                 let terminal = view.read(app).terminal.as_ref()?;
                 terminal
                     .lines
                     .get(index)
-                    .map(|raw| ansi::decode(raw).styled())
+                    .map(|raw| display_line(raw, format).styled())
             });
-            div()
-                .w_full()
-                .min_h(px(19.))
-                .children(item)
-                .into_any_element()
+            let row = div().w_full().min_h(px(19.));
+            if wrap {
+                row.children(item).into_any_element()
+            } else {
+                // A tail-following virtual list lays out its items backwards. Infer
+                // the horizontal extent from the unwrapped children it actually draws.
+                let width = width.clone();
+                row.flex()
+                    .child(div().flex_shrink_0().whitespace_nowrap().children(item))
+                    .on_children_prepainted(move |children, window, _| {
+                        if let Some(bounds) = children.first()
+                            && bounds.size.width > width.get()
+                        {
+                            width.set(bounds.size.width.ceil());
+                            window.request_animation_frame();
+                        }
+                    })
+                    .into_any_element()
+            }
         });
         let following = terminal.scroll.is_following_tail();
         let scroll = terminal.scroll.clone();
@@ -328,6 +443,25 @@ impl Workspace {
                             ),
                     )
                     .child(div().flex_1())
+                    .child(
+                        Button::new("terminal-wrap")
+                            .debug_selector(|| "mqtt-terminal-wrap".into())
+                            .small()
+                            .ghost()
+                            .icon(Glyph::TextWrap)
+                            .when(wide, |b| b.label("Wrap lines"))
+                            .rounded(px(6.))
+                            .toggled(wrap)
+                            .when(wrap, |b| b.bg(theme.selected).text_color(theme.accent))
+                            .tooltip("Wrap lines")
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if let Some(terminal) = &mut view.terminal {
+                                    terminal.set_wrap(!wrap);
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(Self::terminal_json_menu(format, theme, wide, cx))
                     .child(
                         Button::new("terminal-follow")
                             .small()
@@ -465,7 +599,32 @@ impl Workspace {
                         }))
                     })
                     .when(!terminal.lines.is_empty(), |body| {
-                        body.child(log.size_full())
+                        if wrap {
+                            body.child(log.size_full())
+                        } else {
+                            // Scroll the entire virtual list on one horizontal axis. The
+                            // list itself continues to handle vertical scrolling and follow.
+                            body.child(
+                                div()
+                                    .relative()
+                                    .size_full()
+                                    .child(
+                                        div()
+                                            .id("terminal-horizontal")
+                                            .size_full()
+                                            .flex()
+                                            .overflow_x_scroll()
+                                            .track_scroll(&terminal.horizontal)
+                                            .child(
+                                                log.w(terminal.content_width.get())
+                                                    .h_full()
+                                                    .min_w_full()
+                                                    .flex_shrink_0(),
+                                            ),
+                                    )
+                                    .horizontal_scrollbar(&terminal.horizontal),
+                            )
+                        }
                     }),
             )
             .child(
@@ -680,6 +839,191 @@ mod tests {
             assert!(t.command.read(cx).value().is_empty());
         });
         session.disconnect();
+    }
+
+    #[test]
+    fn formatting_only_applies_to_complete_json_messages() {
+        let json = "{\n \"a\": [1, 2]\n}";
+        assert_eq!(display_line(json, TerminalJson::Original).text, json);
+        assert_eq!(
+            display_line(json, TerminalJson::Minified).text,
+            r#"{"a":[1,2]}"#
+        );
+        assert_eq!(
+            display_line(json, TerminalJson::Pretty).text,
+            "{\n  \"a\": [\n    1,\n    2\n  ]\n}"
+        );
+        for message in [
+            "[I] ready",
+            "{missing",
+            "temp: {\"value\":42}",
+            "\x1b[32m[I] café\x1b[0m",
+            "1.2300",
+            "[] … [truncated]",
+        ] {
+            let expected = ansi::decode(message).text;
+            for format in [TerminalJson::Pretty, TerminalJson::Minified] {
+                assert_eq!(display_line(message, format).text, expected);
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn inspector_defaults_survive_temporary_display_changes(cx: &mut TestAppContext) {
+        use crate::settings::SettingsSection;
+
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let preferences = Preferences {
+                    startup_connection: StartupConnection::Disconnected,
+                    animations: false,
+                    ..Default::default()
+                };
+                let mut view = Workspace::from_preferences(window, cx, None, preferences, None);
+                view.monitor.select(Some(1));
+                view.monitor.selected_path = Some("device/log".to_owned());
+                view.open_terminal(window, cx);
+                view.navigate(Page::Settings, window, cx);
+                view.section = SettingsSection::Inspector;
+                view
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        cx.simulate_resize(size(px(375.), px(960.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let first = cx
+            .debug_bounds("mqtt-default-terminal-json-Original")
+            .unwrap();
+        let last = cx
+            .debug_bounds("mqtt-default-terminal-json-Minified")
+            .unwrap();
+        assert!(first.left() >= px(0.) && last.right() <= px(375.));
+        assert!(last.size.height > px(12.) && first.right() < last.left());
+        for selector in [
+            "mqtt-default-wrap",
+            "mqtt-default-pretty-json",
+            "mqtt-default-terminal-json-Pretty",
+        ] {
+            let button = cx.debug_bounds(selector).expect(selector);
+            assert!(button.bottom() <= px(960.), "{selector} is visible");
+            cx.simulate_click(button.center(), Default::default());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        cx.update(|window, cx| {
+            workspace.update(cx, |v, cx| {
+                assert!(!v.preferences.terminal_wrap);
+                assert_eq!(v.preferences.terminal_json, TerminalJson::Pretty);
+                assert!(v.preferences.json_minified && v.json_minified);
+                let terminal = v.terminal.as_mut().unwrap();
+                assert!(!terminal.wrap);
+                assert_eq!(terminal.json, TerminalJson::Pretty);
+                terminal.set_wrap(true);
+                terminal.set_json(TerminalJson::Original);
+                v.close_terminal(window, cx);
+                v.open_terminal(window, cx);
+                let reopened = v.terminal.as_ref().unwrap();
+                assert!(!reopened.wrap);
+                assert_eq!(reopened.json, TerminalJson::Pretty);
+                v.json_minified = false;
+                v.reset_message_history();
+                assert!(v.json_minified);
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn terminal_wrap_switches_between_multiline_and_horizontal_scrolling(cx: &mut TestAppContext) {
+        use gpui_kit::{ScrollDelta, ScrollEvent, point};
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let mut view = Workspace::from_preferences(
+                    window,
+                    cx,
+                    None,
+                    Preferences {
+                        startup_connection: StartupConnection::Disconnected,
+                        animations: false,
+                        ..Default::default()
+                    },
+                    None,
+                );
+                view.monitor.select(Some(1));
+                view.monitor.selected_path = Some("test/log".into());
+                view.compact_inspector = true;
+                view.open_terminal(window, cx);
+                let terminal = view.terminal.as_mut().unwrap();
+                terminal.limit = 200;
+                terminal.append(vec![
+                    format!("\x1b[32m{}\x1b[0m", "sample ".repeat(24));
+                    100
+                ]);
+                view
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        cx.simulate_resize(size(px(375.), px(700.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let (scroll, horizontal) = workspace.read_with(cx, |v, _| {
+            let t = v.terminal.as_ref().unwrap();
+            (t.scroll.clone(), t.horizontal.clone())
+        });
+        assert!(scroll.bounds_for_item(99).unwrap().size.height > px(19.));
+        let button = cx.debug_bounds("mqtt-terminal-wrap").unwrap();
+        cx.simulate_click(button.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(workspace.read_with(cx, |v, _| v.preferences.terminal_wrap));
+        assert_eq!(scroll.bounds_for_item(99).unwrap().size.height, px(19.));
+        assert!(
+            horizontal.max_offset().x > px(100.),
+            "no horizontal overflow: {:?}",
+            horizontal.max_offset()
+        );
+        cx.simulate_event(ScrollEvent {
+            position: horizontal.bounds().center(),
+            delta: ScrollDelta::Pixels(point(px(-75.), px(0.))),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(horizontal.offset().x < px(0.));
+        assert!(scroll.is_following_tail());
+        cx.simulate_event(ScrollEvent {
+            position: horizontal.bounds().center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(90.))),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(!scroll.is_following_tail());
+        cx.simulate_click(button.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(workspace.read_with(cx, |v, _| v.terminal.as_ref().unwrap().wrap));
+        assert_eq!(horizontal.offset().x, px(0.));
+        assert!(!scroll.is_following_tail());
+        assert_eq!(scroll.item_count(), 100);
+
+        let menu = cx.debug_bounds("mqtt-terminal-json").unwrap();
+        cx.simulate_click(menu.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let minify = cx.debug_bounds("mqtt-terminal-json-Minified").unwrap();
+        cx.simulate_click(minify.center(), Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.terminal.as_ref().unwrap().json),
+            TerminalJson::Minified
+        );
+        assert!(workspace.read_with(cx, |v, _| v.terminal.as_ref().unwrap().wrap));
+        assert_eq!(scroll.item_count(), 100);
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.preferences.terminal_json),
+            TerminalJson::Original
+        );
     }
 
     #[gpui_kit::test]

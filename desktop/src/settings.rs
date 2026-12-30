@@ -25,8 +25,8 @@ use crate::icons::MonitorIcon;
 use crate::monitor::state_name;
 use crate::panel_motion::Panel;
 use crate::preferences::{
-    Appearance, ChartSource, ChartStyle, Preferences, Scope, StartupConnection, ThemePreset,
-    TopicPulse, WordMatch,
+    Appearance, ChartSource, ChartStyle, Preferences, Scope, StartupConnection, TerminalJson,
+    ThemePreset, TopicPulse, WordMatch,
 };
 use crate::theme::{Palette, contrast_foreground, selection_button};
 use crate::workspace::{Page, Workspace};
@@ -95,7 +95,7 @@ impl SettingsSection {
             }
             Self::Interface => "Set the theme, accent and motion across the app.",
             Self::Topics => "Choose how topics look and respond to incoming messages.",
-            Self::Inspector => "Set up payload previews and the panels you open with.",
+            Self::Inspector => "Choose defaults for payloads, the terminal and startup panels.",
             Self::Advanced => "Inspect the local runtime and storage.",
             Self::About => "MQTT Monitor for desktop.",
         }
@@ -117,7 +117,7 @@ impl SettingsSection {
                 "density compact comfortable layout payload previews badges counts activity pulse duration selection"
             }
             Self::Inspector => {
-                "panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json line numbers"
+                "panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
             }
             Self::Advanced => {
                 "memory storage history buffer advanced runtime diagnostics flutter migration import"
@@ -496,7 +496,7 @@ impl Workspace {
             SettingsSection::Monitoring => self.monitoring_view(theme, cx),
             SettingsSection::Interface => self.interface_view(theme, window, cx),
             SettingsSection::Topics => self.topic_settings(theme, cx),
-            SettingsSection::Inspector => self.inspector_settings(theme, cx),
+            SettingsSection::Inspector => self.inspector_settings(theme, window, cx),
             SettingsSection::Advanced => self.advanced_view(theme, cx),
             SettingsSection::About => self.about_view(theme),
         }
@@ -1199,8 +1199,38 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn inspector_settings(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn inspector_settings(
+        &self,
+        theme: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let remember = self.preferences.last_panels.is_some();
+        let narrow = window.fully_visible_bounds().size.width < px(500.);
+        let formats = choice_group(
+            [
+                (TerminalJson::Original, "Original"),
+                (TerminalJson::Pretty, "Pretty"),
+                (TerminalJson::Minified, "Minified"),
+            ]
+            .map(|(format, label)| {
+                appearance_choice(
+                    ("default-terminal-json", format as usize),
+                    label,
+                    self.preferences.terminal_json == format,
+                    theme,
+                    cx,
+                )
+                .debug_selector(|| format!("mqtt-default-terminal-json-{format:?}"))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.preferences.terminal_json = format;
+                    if let Some(terminal) = &mut view.terminal {
+                        terminal.set_json(format);
+                    }
+                    view.save(cx);
+                }))
+            }),
+        );
         div()
             .flex()
             .flex_col()
@@ -1230,6 +1260,20 @@ impl Workspace {
                             ))
                         })),
                     ))
+                    .child(setting_row(
+                        theme,
+                        "Prettify JSON",
+                        "Indent JSON in Message and History. Turn off for compact JSON.",
+                        div().debug_selector(|| "mqtt-default-pretty-json".into()).child(
+                            Switch::new("default-pretty-json")
+                                .checked(!self.preferences.json_minified)
+                                .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                    view.preferences.json_minified = !*checked;
+                                    view.json_minified = !*checked;
+                                    view.save(cx);
+                                })),
+                        ),
+                    ))
                     .child(Self::toggle(
                         theme,
                         "line-numbers",
@@ -1240,7 +1284,33 @@ impl Workspace {
                         cx,
                     )),
             )
-            .child(section_title(theme, "History & Terminal"))
+            .child(section_title(theme, "Terminal"))
+            .child(
+                theme.surface()
+                    .child(setting_row(
+                        theme,
+                        "Wrap lines",
+                        "Turn off to scroll sideways through long lines.",
+                        div().debug_selector(|| "mqtt-default-wrap".into()).child(
+                            Switch::new("default-terminal-wrap")
+                                .checked(self.preferences.terminal_wrap)
+                                .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                    view.preferences.terminal_wrap = *checked;
+                                    if let Some(terminal) = &mut view.terminal {
+                                        terminal.set_wrap(*checked);
+                                    }
+                                    view.save(cx);
+                                })),
+                        ),
+                    ))
+                    .child(setting_row(
+                        theme,
+                        "Default JSON format",
+                        "Apply when opening a terminal.",
+                        formats,
+                    ).when(narrow, |row| row.flex_col().items_start())),
+            )
+            .child(section_title(theme, "History"))
             .child(
                 theme.surface()
                     .child(setting_row(
@@ -2532,6 +2602,9 @@ mod tests {
         assert!(SettingsSection::Topics.matches("topic preview"));
         assert!(SettingsSection::Interface.matches("forest theme"));
         assert!(SettingsSection::Inspector.matches("json line numbers"));
+        assert!(SettingsSection::Inspector.matches("terminal wrap lines"));
+        assert!(SettingsSection::Inspector.matches("default json format"));
+        assert!(SettingsSection::Inspector.matches("minify json"));
         assert!(SettingsSection::Shortcuts.matches("publish qos"));
         assert!(SettingsSection::Brokers.matches("mqtt port"));
         assert!(!SettingsSection::Interface.matches("mqtt port"));

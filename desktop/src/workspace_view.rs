@@ -229,7 +229,7 @@ impl Workspace {
         };
         let panes = if single {
             if self.compact_inspector {
-                self.inspector(theme, content_height, window, cx)
+                self.inspector(theme, width, content_height, window, cx)
             } else {
                 topics(width, cx).into_any_element()
             }
@@ -245,7 +245,7 @@ impl Workspace {
                     resizable_panel()
                         .size(px((width - left).max(0.0)))
                         .size_range(px(350.0)..gpui_kit::Pixels::MAX)
-                        .child(self.inspector(theme, content_height, window, cx)),
+                        .child(self.inspector(theme, width - left, content_height, window, cx)),
                 )
                 .on_resize(cx.listener(
                     |view,

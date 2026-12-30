@@ -92,10 +92,26 @@ pub struct ReadResult {
 
 pub struct Inspection {
     pub message: MessageDetail,
-    pub pretty: Option<String>,
-    pub bytes: Option<String>,
+    pub json: Option<JsonPreview>,
+    pub bytes: Option<bytes::Bytes>,
     pub stats: Option<TopicMessageStats>,
     pub numeric_fields: Vec<crate::charts::NumericField>,
+}
+
+pub struct JsonPreview {
+    pretty: String,
+    minified: std::sync::OnceLock<String>,
+}
+
+impl JsonPreview {
+    pub fn text(&self, minify: bool) -> &str {
+        if minify {
+            self.minified
+                .get_or_init(|| crate::inspector_payload::format_json(&self.pretty, true))
+        } else {
+            &self.pretty
+        }
+    }
 }
 
 impl Inspection {
@@ -106,16 +122,15 @@ impl Inspection {
             .filter(|_| !message.truncated && !message.binary)
             .and_then(|preview| serde_json::from_str::<serde_json::Value>(preview).ok());
         Self {
-            pretty: json
-                .as_ref()
-                .and_then(|value| serde_json::to_string_pretty(value).ok()),
-            bytes: session
-                .payload_prefix(
-                    id,
-                    message.sequence,
-                    crate::inspector_payload::BYTE_PREVIEW_LIMIT,
-                )
-                .map(|sample| crate::inspector_payload::hex_preview(&sample)),
+            json: message
+                .preview
+                .as_deref()
+                .filter(|_| json.is_some())
+                .map(|text| JsonPreview {
+                    pretty: crate::inspector_payload::format_json(text, false),
+                    minified: Default::default(),
+                }),
+            bytes: session.payload_prefix(id, message.sequence, usize::MAX),
             stats: session.topic_message_stats(id, rate_samples),
             numeric_fields: crate::charts::numeric_fields(json.as_ref()),
             message,

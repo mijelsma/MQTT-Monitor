@@ -14,7 +14,7 @@ use mqtt_monitor::ConnectionState;
 use tokio::sync::Notify;
 
 use crate::charts::Dashboard;
-use crate::inspector::InspectorCopy;
+use crate::inspector::{Comparison, InspectorCopy};
 use crate::monitor::Monitor;
 use crate::panel_motion::{Panel, PanelMotion, PanelResize, duration};
 use crate::preferences::{
@@ -53,9 +53,11 @@ pub struct Workspace {
     pub publish_qos: u8,
     pub publish_retained: bool,
     pub payload_bytes: bool,
+    pub(crate) json_minified: bool,
     pub payload_open: bool,
     pub(crate) terminal: Option<crate::terminal::Terminal>,
     pub(crate) message_history_open: bool,
+    pub(crate) comparison: Comparison,
     pub(crate) history_scroll: UniformListScrollHandle,
     pub(crate) inspector_copy: InspectorCopy,
     pub publish_json: bool,
@@ -213,6 +215,7 @@ impl Workspace {
             connection_states: vec![ConnectionState::Disconnected; preferences.brokers.len()],
             panels: PanelMotion::new([detail, publish]),
             payload_bytes: preferences.default_payload_bytes,
+            json_minified: preferences.json_minified,
             publish_qos: preferences.default_publish_qos,
             preferences,
             store,
@@ -230,6 +233,7 @@ impl Workspace {
             payload_open: true,
             terminal: None,
             message_history_open: false,
+            comparison: Comparison::default(),
             history_scroll: UniformListScrollHandle::new(),
             inspector_copy: InspectorCopy::default(),
             publish_json: false,
@@ -359,7 +363,16 @@ impl Workspace {
                     .update(cx, |view, cx| {
                         let mut changed = false;
                         if let Some(result) = results.0 {
+                            let before = view
+                                .monitor
+                                .history
+                                .as_ref()
+                                .and_then(|h| h.entries.first())
+                                .map(|e| e.message.sequence);
                             changed |= view.monitor.apply(result);
+                            if view.message_history_open {
+                                view.update_history_browser(before, cx);
+                            }
                         }
                         if let Some(result) = results.1 {
                             changed |= view.dashboard.apply(result, view.monitor.session.as_ref());
@@ -697,8 +710,10 @@ impl Workspace {
     }
 
     pub(crate) fn reset_message_history(&mut self) {
+        self.json_minified = self.preferences.json_minified;
         self.terminal = None;
         self.message_history_open = false;
+        self.comparison = Comparison::default();
         self.history_scroll = UniformListScrollHandle::new();
     }
 
@@ -1120,6 +1135,42 @@ mod kit_tests {
     }
 
     #[gpui_kit::test]
+    fn topic_path_supports_partial_text_selection(cx: &mut TestAppContext) {
+        use gpui_kit::{MouseButton, base::TextSelection, point, px};
+        cx.update(gpui_kit::init);
+        let path = "local/ltt/airhub/airhub-0274/provision";
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let preferences = Preferences {
+                    startup_connection: crate::preferences::StartupConnection::Disconnected,
+                    animations: false,
+                    ..Default::default()
+                };
+                let mut view = Workspace::from_preferences(window, cx, None, preferences, None);
+                view.monitor.select(Some(1));
+                view.monitor.selected_path = Some(path.to_owned());
+                view
+            });
+            Root::new(view, window, cx)
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = cx.debug_bounds("mqtt-topic-path").unwrap();
+        let start = point(bounds.left() + px(42.), bounds.center().y);
+        let end = point(bounds.left() + px(112.), bounds.center().y);
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Default::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let selection = TextSelection::selected_text(window, cx);
+            assert!(
+                !selection.is_empty() && path.contains(&selection) && selection != path,
+                "{selection:?}"
+            );
+        });
+    }
+
+    #[gpui_kit::test]
     fn kit_rows_select_topics_and_history(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let mut workspace = None;
@@ -1226,9 +1277,29 @@ mod kit_tests {
         );
 
         cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(workspace.read_with(cx, |view, _| view.message_history_open));
+        cx.debug_bounds("mqtt-history-payload")
+            .expect("oldest message stays readable");
+        let newer = cx.debug_bounds("mqtt-history-newer").unwrap();
+        cx.simulate_click(newer.center(), Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.monitor.history_sequence),
+            Some(3)
+        );
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let pin = cx.debug_bounds("mqtt-history-pin-2").unwrap();
+        cx.simulate_click(pin.center(), Default::default());
+        assert_eq!(
+            workspace.read_with(cx, |v, _| v.monitor.history_sequence),
+            Some(3)
+        );
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let message = cx.debug_bounds("mqtt-segment-Message").unwrap();
+        cx.simulate_click(message.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
         let latest = cx
             .debug_bounds("mqtt-show-latest-message")
-            .expect("selecting a history row opens Message with a way back to live data");
+            .expect("Message still opens the selected entry with a way back to live data");
         cx.simulate_click(latest.center(), Default::default());
         assert!(workspace.read_with(cx, |view, _| view.monitor.history_sequence.is_none()));
         workspace.update(cx, |view, cx| view.show_panel(Panel::Publish, true, cx));

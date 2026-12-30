@@ -4,7 +4,27 @@ use gpui_kit::assets::Assets;
 use gpui_kit::component::Icon;
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(ExtraIcons, [Trash]);
+gpui_kit::assets::icon_assets!(
+    ExtraIcons,
+    [
+        Trash,
+        Activity,
+        Clock,
+        Database,
+        Layers,
+        Hash,
+        GitCompare,
+        ArrowLeftRight,
+        Code,
+        Terminal,
+        Pin,
+        FileText,
+        TextWrap,
+        Braces,
+        ChevronsDownUp,
+        ChevronsUpDown
+    ]
+);
 
 pub struct DesktopAssets;
 

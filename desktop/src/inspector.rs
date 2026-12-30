@@ -1,9 +1,13 @@
+mod compare;
+pub(crate) use compare::Comparison;
+
+use gpui_kit::{assets::IconName as Glyph, base::SelectableText};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::component::{
     Disableable, Icon, IconName, Sizable, WindowExt,
-    button::{Button, ButtonGroup, ButtonVariants},
+    button::{Button, ButtonVariants},
     collapsible::Collapsible,
     input::{Editor, Input},
     list::ListItem,
@@ -11,7 +15,6 @@ use gpui_kit::component::{
     notification::Notification,
     resizable::{HandleEdge, resize_handle},
     scroll::{ScrollableElement, Scrollbar},
-    tab::{Tab, TabBar},
     tooltip::Tooltip,
 };
 use gpui_kit::{
@@ -21,12 +24,12 @@ use gpui_kit::{
 use mqtt_monitor::ConnectionState;
 
 use crate::icons::MonitorIcon;
-use crate::inspector_payload::{BYTE_PREVIEW_LIMIT, json_text, line_numbers};
+use crate::inspector_payload::{ByteView, json_text, line_numbers};
 use crate::monitor::Inspection;
 use crate::panel_motion::{Panel, PanelResize};
 use crate::preferences::{ChartSource, qos_level};
 use crate::settings::SettingsSection;
-use crate::theme::{Palette, selection_button};
+use crate::theme::Palette;
 use crate::workspace::{Page, Workspace};
 use crate::workspace_view::empty;
 
@@ -62,12 +65,13 @@ impl Workspace {
     pub fn inspector(
         &self,
         theme: Palette,
+        width: f32,
         height: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let Some(terminal) = &self.terminal {
-            return self.terminal_view(terminal, theme, cx);
+            return self.terminal_view(terminal, theme, width, cx);
         }
         let (weights, moving) = self.panels.sample(Instant::now());
         if moving {
@@ -195,7 +199,7 @@ impl Workspace {
                             )
                             .when(body_height > 0.5, |section| {
                                 let body = match panel {
-                                    Panel::Detail => self.message_inspector(theme, cx),
+                                    Panel::Detail => self.message_inspector(theme, width, cx),
                                     Panel::Publish => self.publish_panel(theme, body_height, cx),
                                 };
                                 section.content(
@@ -214,9 +218,9 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn message_inspector(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn message_inspector(&self, theme: Palette, width: f32, cx: &mut Context<Self>) -> AnyElement {
         if self.monitor.selected.is_none() {
-            return self.message_detail(theme, cx);
+            return self.message_detail(theme, width, cx);
         }
 
         let history_open = self.message_history_open;
@@ -237,65 +241,50 @@ impl Workspace {
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
-                        TabBar::new("message-tabs")
-                            .segmented()
-                            .small()
-                            .w(px(240.0))
-                            .flex_shrink_0()
-                            .selected_index(usize::from(history_open))
-                            .child(Tab::new().label("Message").flex_1())
+                        segment_group(theme)
                             .child(
-                                Tab::new()
-                                    .debug_selector(|| "mqtt-message-history-tab".into())
-                                    .label("History")
-                                    .flex_1(),
+                                tab(
+                                    "message-tab",
+                                    "Message",
+                                    Glyph::FileText,
+                                    !history_open,
+                                    theme,
+                                )
+                                .on_click(cx.listener(
+                                    |view, _, _, cx| {
+                                        view.comparison = Comparison::default();
+                                        view.message_history_open = false;
+                                        cx.notify();
+                                    },
+                                )),
                             )
-                            .child(Tab::new()
-                                .debug_selector(|| "mqtt-terminal-tab".into())
-                                .label("Terminal")
-                                .flex_1())
-                            .on_click(cx.listener(|view, index: &usize, window, cx| {
-                                if *index == 2 {
-                                    view.open_terminal(window, cx);
-                                    return;
-                                }
-                                view.message_history_open = *index == 1;
-                                if view.message_history_open {
-                                    view.refresh_monitor();
-                                }
-                                cx.notify();
-                            })),
+                            .child(
+                                tab(
+                                    "history-tab",
+                                    "History",
+                                    MonitorIcon::History,
+                                    history_open,
+                                    theme,
+                                )
+                                .debug_selector(|| "mqtt-message-history-tab".into())
+                                .on_click(cx.listener(
+                                    |view, _, _, cx| {
+                                        view.message_history_open = true;
+                                        view.start_history(cx);
+                                        view.refresh_monitor();
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                tab("terminal-tab", "Terminal", Glyph::Terminal, false, theme)
+                                    .debug_selector(|| "mqtt-terminal-tab".into())
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.comparison = Comparison::default();
+                                        view.open_terminal(window, cx);
+                                    })),
+                            ),
                     )
-                    .when(history_open, |bar| {
-                        bar.when_some(self.monitor.history.as_ref(), |bar, history| {
-                            let limit = history.visible_limit;
-                            let stored = history.entries.len();
-                            let total = history.entries.first().map_or_else(
-                                || {
-                                    self.monitor.detail.as_ref().map_or(0, |inspection| {
-                                        inspection.message.topic_sequence
-                                    })
-                                },
-                                |entry| entry.message.topic_sequence,
-                            );
-                            let label = if total > stored as u64 {
-                                format!("{stored} kept · {total} received")
-                            } else {
-                                format!("{stored} stored")
-                            };
-                            bar.child(
-                                div()
-                                    .id("history-retention")
-                                    .child(theme.badge(label, theme.secondary))
-                                    .tooltip(move |window, cx| {
-                                        Tooltip::new(format!(
-                                            "Recent history for this topic. Limit: {limit} messages."
-                                        ))
-                                        .build(window, cx)
-                                    }),
-                            )
-                        })
-                    })
                     .when(
                         !history_open && self.monitor.history_sequence.is_some(),
                         |bar| {
@@ -330,7 +319,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .child(self.message_history(theme, cx))
+                    .child(self.message_history(theme, width, cx))
                     .into_any_element()
             } else {
                 div()
@@ -338,13 +327,13 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(self.message_detail(theme, cx))
+                    .child(self.message_detail(theme, width, cx))
                     .into_any_element()
             })
             .into_any_element()
     }
 
-    fn message_detail(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn message_detail(&self, theme: Palette, width: f32, cx: &mut Context<Self>) -> AnyElement {
         if self.monitor.history_sequence.is_some() && self.monitor.historical.is_none() {
             return centered_empty(
                 theme,
@@ -366,10 +355,11 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(
-                        topic_card(theme, path.clone())
-                            .child(self.copy_topic_button(path, theme, cx)),
-                    )
+                    .child(topic_card(
+                        theme,
+                        path,
+                        div().child(self.copy_topic_button(path, theme, cx)),
+                    ))
                     .child(
                         div()
                             .w_full()
@@ -423,15 +413,28 @@ impl Workspace {
             ..ChartSource::default()
         };
         let received = received_time(message.received_at_ms);
-        let received_tooltip = received.clone();
+
+        let pin_color = if message.retained {
+            theme.success
+        } else {
+            theme.muted
+        };
         div()
+            .when(self.payload_open && self.payload_bytes, |column| {
+                column.h_full()
+            })
             .p_3()
             .min_w_0()
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                topic_card(theme, message.topic.clone())
+            .child(topic_card(
+                theme,
+                &message.topic,
+                div()
+                    .flex()
+                    .gap_1()
+                    .items_center()
                     .child(self.copy_topic_button(&message.topic, theme, cx))
                     .child(
                         quiet_action(
@@ -466,76 +469,141 @@ impl Workspace {
                             },
                         )),
                     ),
-            )
+            ))
             .child(
                 theme
                     .surface()
-                    .w_full()
-                    .overflow_hidden()
+                    .flex_shrink_0()
                     .flex()
                     .flex_col()
-                    .child(property_row(
-                        theme,
-                        property(theme, "QoS", qos_badge(theme, qos_level(message.qos), true)),
-                        property(
-                            theme,
-                            "Retained",
-                            if message.retained { "Yes" } else { "No" },
-                        ),
-                    ))
                     .child(
-                        property_row(
-                            theme,
-                            property(
+                        div()
+                            .flex()
+                            .items_center()
+                            .py_2p5()
+                            .child(metric(
                                 theme,
-                                "Received",
+                                Glyph::Database,
+                                "Size",
+                                format_size(message.payload_size),
+                            ))
+                            .when_some(inspection.stats.as_ref(), |row, stats| {
+                                row.child(separator(theme))
+                                    .child(metric(
+                                        theme,
+                                        Glyph::Layers,
+                                        "Messages",
+                                        stats.count.to_string(),
+                                    ))
+                                    .child(separator(theme))
+                                    .child(metric(
+                                        theme,
+                                        Glyph::Activity,
+                                        "Rate",
+                                        format_rate(stats.average_interval_ms),
+                                    ))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .items_center()
+                            .px_3()
+                            .py_2()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .child(
                                 div()
                                     .id("message-received-time")
-                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .text_size(px(11.5))
+                                    .text_color(theme.secondary)
+                                    .child(theme.icon(Glyph::Clock, theme.muted).size(px(13.)))
                                     .child(received)
-                                    .tooltip(move |window, cx| {
-                                        Tooltip::new(received_tooltip.clone()).build(window, cx)
+                                    .tooltip(|window, cx| {
+                                        Tooltip::new("Received in local time").build(window, cx)
                                     }),
-                            ),
-                            property(theme, "Size", format_size(message.payload_size)),
-                        )
-                        .border_t_1()
-                        .border_color(theme.border),
-                    )
-                    .when_some(inspection.stats.as_ref(), |card, stats| {
-                        card.child(
-                            property_row(
-                                theme,
-                                property(theme, "Messages", format!("#{}", stats.count)),
-                                property(theme, "Rate", format_rate(stats.average_interval_ms)),
                             )
-                            .border_t_1()
-                            .border_color(theme.border),
-                        )
-                    }),
+                            .when(width >= 455., |bar| bar.child(div().flex_1()))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_3()
+                                    .items_center()
+                                    .child(qos_badge(theme, qos_level(message.qos), true))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .text_size(px(11.5))
+                                            .text_color(pin_color)
+                                            .child(theme.icon(Glyph::Pin, pin_color).size(px(12.)))
+                                            .child(if message.retained {
+                                                "Retained"
+                                            } else {
+                                                "Not retained"
+                                            }),
+                                    ),
+                            ),
+                    ),
             )
-            .child(self.payload_card(theme, inspection, cx))
+            .child(self.payload_card(theme, width, inspection, cx))
             .into_any_element()
     }
 
-    fn payload_card(&self, theme: Palette, inspection: &Inspection, cx: &mut Context<Self>) -> Div {
+    fn json_preview(&self, json: &crate::monitor::JsonPreview, theme: Palette) -> AnyElement {
+        code_preview(
+            json.text(self.json_minified),
+            self.preferences.json_line_numbers && !self.json_minified,
+            self.monitor.selected,
+            theme,
+        )
+    }
+
+    fn json_format_button(&self, width: f32, theme: Palette, cx: &mut Context<Self>) -> Button {
+        let compact = self.json_minified;
+        Button::new("json-format")
+            .debug_selector(|| "mqtt-json-format".into())
+            .small()
+            .ghost()
+            .rounded(px(6.))
+            .icon(if compact {
+                Glyph::ChevronsUpDown
+            } else {
+                Glyph::ChevronsDownUp
+            })
+            .when(width >= 445., |b| {
+                b.label(if compact { "Prettify" } else { "Minify" })
+            })
+            .tooltip(if compact {
+                "Prettify JSON"
+            } else {
+                "Minify JSON"
+            })
+            .text_color(theme.secondary)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.json_minified = !view.json_minified;
+                cx.notify();
+            }))
+    }
+
+    fn payload_card(
+        &self,
+        theme: Palette,
+        width: f32,
+        inspection: &Inspection,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let message = &inspection.message;
         let sequence = message.sequence;
         let selected = self.monitor.selected;
         let show_bytes = self.payload_bytes;
         let show_payload = self.payload_open;
-        let preview = if show_bytes {
-            inspection.bytes.as_deref()
-        } else {
-            inspection.pretty.as_deref().or(message.preview.as_deref())
-        };
-        let preview_was_clipped = if !message.payload_available {
-            true
-        } else if show_bytes {
-            message.payload_size > BYTE_PREVIEW_LIMIT as u64
-        } else {
-            message.truncated
-        };
 
         let disclosure = Button::new("payload-disclosure")
             .small()
@@ -545,27 +613,28 @@ impl Workspace {
             } else {
                 IconName::ChevronRight
             })
-            .label("Payload")
+            .child(theme.icon(Glyph::Code, theme.muted).size(px(14.)))
+            .child(caption(theme, "PAYLOAD"))
             .on_click(cx.listener(|view, _, _, cx| {
                 view.payload_open = !view.payload_open;
                 cx.notify();
             }));
-        let mode = segment_group("payload-mode-group")
+        let mode = segment_group(theme)
             .child(
-                segment(("payload-mode", 0_usize), "Text", !show_bytes).on_click(cx.listener(
-                    |view, _, _, cx| {
+                segment(theme, ("payload-mode", 0_usize), "TEXT", !show_bytes).on_click(
+                    cx.listener(|view, _, _, cx| {
                         view.payload_bytes = false;
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             )
             .child(
-                segment(("payload-mode", 1_usize), "Bytes", show_bytes).on_click(cx.listener(
-                    |view, _, _, cx| {
+                segment(theme, ("payload-mode", 1_usize), "BYTES", show_bytes).on_click(
+                    cx.listener(|view, _, _, cx| {
                         view.payload_bytes = true;
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             );
         let copy = self
             .copy_button(
@@ -579,67 +648,84 @@ impl Workspace {
                 view.copy_payload(selected, sequence, CopyTarget::Payload(sequence), cx)
             }));
 
-        theme
-            .surface()
-            .bg(theme.input)
+        div()
             .min_w_0()
-            .overflow_hidden()
+            .when(show_payload && show_bytes, |column| {
+                column.flex_1().min_h(px(180.))
+            })
             .flex()
             .flex_col()
+            .gap_2()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .h(px(34.0))
-                    .px_2()
-                    .bg(theme.surface)
-                    .when(show_payload, |bar| {
-                        bar.border_b_1().border_color(theme.border)
-                    })
+                    .flex_shrink_0()
                     .child(disclosure)
                     .child(div().flex_1())
+                    .when(
+                        show_payload && !show_bytes && inspection.json.is_some(),
+                        |row| row.child(self.json_format_button(width, theme, cx)),
+                    )
                     .child(mode)
                     .child(copy),
             )
             .when(show_payload, |pane| {
-                let content = match preview {
-                    Some("") => plain_preview("Empty payload", theme.muted),
-                    Some(text) if show_bytes => code_preview(text, false, false, selected, theme),
-                    Some(text) if inspection.pretty.is_some() => code_preview(
-                        text,
-                        true,
-                        self.preferences.json_line_numbers,
-                        selected,
-                        theme,
-                    ),
-                    Some(text) => plain_preview(text, theme.primary),
-                    None => plain_preview("Payload released from the buffer.", theme.muted),
+                let content = if show_bytes {
+                    match &inspection.bytes {
+                        Some(bytes) if bytes.is_empty() => {
+                            plain_preview("Empty payload", theme.muted)
+                        }
+                        Some(bytes) => ByteView {
+                            topic: selected.unwrap_or_default(),
+                            bytes: bytes.clone(),
+                            width,
+                            theme,
+                        }
+                        .into_any_element(),
+                        None => plain_preview("Payload released from the buffer.", theme.muted),
+                    }
+                } else if let Some(json) = inspection.json.as_ref() {
+                    self.json_preview(json, theme)
+                } else {
+                    match message.preview.as_deref() {
+                        Some("") => plain_preview("Empty payload", theme.muted),
+                        Some(text) => plain_preview(text, theme.primary),
+                        None => plain_preview("Payload released from the buffer.", theme.muted),
+                    }
                 };
-                pane.child(div().flex().flex_col().min_w_0().child(content).when(
-                    preview_was_clipped,
-                    |box_| {
-                        let hint = if !message.payload_available {
-                            "Only a short preview remains; the full payload aged out.".to_owned()
-                        } else if show_bytes {
-                            format!("First {BYTE_PREVIEW_LIMIT} bytes. Copy for the full payload.")
-                        } else {
-                            "Preview limited to 8 KiB. Copy for the full payload.".to_owned()
-                        };
-                        box_.child(
-                            div()
-                                .px_3()
-                                .pb_2()
-                                .text_size(px(11.0))
-                                .text_color(theme.muted)
-                                .child(hint),
-                        )
-                    },
-                ))
+                let hint = if message.payload_available {
+                    "Text preview limited to 8 KiB. Open Bytes or copy for the full payload."
+                } else {
+                    "Only a short preview remains. The payload has aged out."
+                };
+                pane.child(
+                    theme
+                        .surface()
+                        .bg(theme.input)
+                        .min_w_0()
+                        .when(show_bytes, |card| card.flex().flex_col().min_h_0())
+                        .overflow_hidden()
+                        .child(content)
+                        .when(
+                            !show_bytes && (!message.payload_available || message.truncated),
+                            |card| {
+                                card.child(
+                                    div()
+                                        .px_3()
+                                        .pb_2()
+                                        .text_size(px(11.))
+                                        .text_color(theme.muted)
+                                        .child(hint),
+                                )
+                            },
+                        ),
+                )
             })
     }
 
-    fn message_history(&self, theme: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn message_history(&self, theme: Palette, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let Some(history) = &self.monitor.history else {
             return centered_empty(
                 theme,
@@ -682,124 +768,181 @@ impl Workspace {
             },
         )
         .track_scroll(&self.history_scroll);
+        let sidebar = width >= 960.;
+        let browser = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .flex_shrink_0()
+            .when(sidebar, |pane| pane.w(px(310.)).h_full())
+            .when(!sidebar, |pane| {
+                pane.h(gpui_kit::relative(0.38))
+                    .min_h(px(100.))
+                    .max_h(px(38. + 58. * history.entries.len().min(7) as f32))
+            })
+            .child(self.history_toolbar(theme, history, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(list.size_full())
+                    .child(Scrollbar::vertical(&self.history_scroll)),
+            );
         div()
             .size_full()
-            .relative()
-            .child(list.size_full())
-            .child(Scrollbar::vertical(&self.history_scroll))
+            .flex()
+            .px_3()
+            .pb_2()
+            .overflow_hidden()
+            .when(!sidebar, |panel| panel.flex_col())
+            .when(sidebar, |panel| panel.gap_3())
+            .child(browser)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(self.history_reader(
+                        theme,
+                        if sidebar { width - 346. } else { width - 24. },
+                        cx,
+                    )),
+            )
             .into_any_element()
     }
 
-    fn history_row(
-        &self,
-        index: usize,
-        theme: Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<ListItem> {
+    fn history_row(&self, index: usize, theme: Palette, cx: &mut Context<Self>) -> Option<Div> {
         let item = self.monitor.history.as_ref()?.entries.get(index)?;
         let selected = self.monitor.selected;
         let message = &item.message;
         let seq = message.sequence;
+        let number = message.topic_sequence;
+        let pinned = self.comparison.is_pinned(seq);
+        let picked = self.comparison.selected() == Some(seq);
         let latest = self
             .monitor
             .detail
             .as_ref()
             .map_or(index == 0, |live| live.message.sequence == seq);
         Some(
-            ListItem::new(("history-message", seq as usize))
-                .debug_selector(|| format!("mqtt-history-message-{seq}"))
-                .accessibility_label(format!("Message {}", message.topic_sequence))
-                .selected(
-                    self.monitor
-                        .history_sequence
-                        .map_or(latest, |current| current == seq),
-                )
-                .w_full()
-                .min_w_0()
-                .h(px(52.0))
-                .p_0()
-                .border_b_1()
-                .border_color(theme.border)
-                .cursor_pointer()
-                .child(
-                    div()
-                        .w_full()
-                        .h_full()
-                        .px_3()
-                        .py_2()
-                        .flex()
-                        .items_start()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if latest { theme.accent } else { theme.muted })
-                                .child(format!("#{}", message.topic_sequence)),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .whitespace_nowrap()
-                                                .overflow_hidden()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_size(px(11.5))
-                                                .text_color(theme.secondary)
-                                                .child(received_time(message.received_at_ms)),
-                                        )
-                                        .child(qos_badge(theme, qos_level(message.qos), false))
-                                        .when(latest, |row| {
-                                            row.child(theme.badge("LATEST", theme.accent))
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        // GPUI 0.2.2 can split a UTF-8 scalar during text truncation.
-                                        .whitespace_nowrap()
-                                        .overflow_hidden()
-                                        .text_size(px(12.0))
-                                        .child(
-                                            item.preview.clone().unwrap_or_else(|| {
-                                                format_size(message.payload_size)
-                                            }),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            self.copy_button(
-                                ("copy-history", seq as usize),
-                                &CopyTarget::History(seq),
-                                "Copy payload",
-                                theme,
+            div().pb_1p5().child(
+                ListItem::new(("history-message", seq as usize))
+                    .debug_selector(|| format!("mqtt-history-message-{seq}"))
+                    .accessibility_label(format!("Message {}", message.topic_sequence))
+                    .selected(picked)
+                    .w_full()
+                    .min_w_0()
+                    .h(px(52.))
+                    .p_0()
+                    .rounded(px(9.))
+                    .bg(if picked {
+                        theme.selected
+                    } else {
+                        theme.surface
+                    })
+                    .border_1()
+                    .border_color(if picked { theme.accent } else { theme.border })
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .w_full()
+                            .h_full()
+                            .px_3()
+                            .py_1p5()
+                            .flex()
+                            .items_start()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(if latest { theme.accent } else { theme.muted })
+                                    .child(format!("#{number}")),
                             )
-                            .disabled(!item.payload_available)
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    cx.stop_propagation();
-                                    view.copy_payload(selected, seq, CopyTarget::History(seq), cx);
-                                },
-                            )),
-                        ),
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.monitor.select_history((!latest).then_some(seq));
-                    view.message_history_open = false;
-                    view.refresh_monitor();
-                    cx.notify();
-                })),
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .whitespace_nowrap()
+                                                    .overflow_hidden()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .text_size(px(11.5))
+                                                    .text_color(theme.secondary)
+                                                    .child(received_time(message.received_at_ms)),
+                                            )
+                                            .child(qos_badge(theme, qos_level(message.qos), false))
+                                            .when(latest, |row| {
+                                                row.child(theme.badge("LATEST", theme.accent))
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            // GPUI 0.2.2 can split a UTF-8 scalar during text truncation.
+                                            .whitespace_nowrap()
+                                            .overflow_hidden()
+                                            .font_family(PAYLOAD_FONT)
+                                            .text_size(px(11.5))
+                                            .child(item.preview.clone().unwrap_or_else(|| {
+                                                format_size(message.payload_size)
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                Button::new(("pin-history", seq as usize))
+                                    .debug_selector(|| format!("mqtt-history-pin-{seq}"))
+                                    .ghost()
+                                    .small()
+                                    .icon(Glyph::Pin)
+                                    .text_color(if pinned { theme.accent } else { theme.muted })
+                                    .when(pinned, |b| b.bg(theme.selected))
+                                    .tooltip(if pinned {
+                                        "Compare with previous message"
+                                    } else {
+                                        "Pin as comparison baseline"
+                                    })
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        cx.stop_propagation();
+                                        view.pin_history(seq, cx);
+                                    })),
+                            )
+                            .child(
+                                self.copy_button(
+                                    ("copy-history", seq as usize),
+                                    &CopyTarget::History(seq),
+                                    "Copy payload",
+                                    theme,
+                                )
+                                .disabled(!item.payload_available)
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        cx.stop_propagation();
+                                        view.copy_payload(
+                                            selected,
+                                            seq,
+                                            CopyTarget::History(seq),
+                                            cx,
+                                        );
+                                    },
+                                )),
+                            ),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.browse_history(seq, cx);
+                    })),
+            ),
         )
     }
 
@@ -846,12 +989,13 @@ impl Workspace {
                             .gap_2()
                             .child(self.publish_shortcuts(theme, cx))
                             .child(
-                                segment_group("publish-format-group").children(
+                                segment_group(theme).children(
                                     [(false, "TEXT"), (true, "JSON")]
                                         .into_iter()
                                         .enumerate()
                                         .map(|(index, (json, title))| {
                                             segment(
+                                                theme,
                                                 ("publish-format", index),
                                                 title,
                                                 self.publish_json == json,
@@ -889,23 +1033,20 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .child(segment_group(theme).children((0_u8..=2).map(|qos| {
+                        segment(
+                            theme,
+                            ("publish-qos", usize::from(qos)),
+                            ["Q0", "Q1", "Q2"][usize::from(qos)],
+                            self.publish_qos == qos,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.publish_qos = qos;
+                            cx.notify();
+                        }))
+                    })))
                     .child(
-                        segment_group("publish-qos-group").children((0_u8..=2).map(|qos| {
-                            segment(
-                                ("publish-qos", usize::from(qos)),
-                                ["Q0", "Q1", "Q2"][usize::from(qos)],
-                                self.publish_qos == qos,
-                            )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    view.publish_qos = qos;
-                                    cx.notify();
-                                },
-                            ))
-                        })),
-                    )
-                    .child(
-                        segment("publish-retain", "Retain", self.publish_retained)
+                        segment(theme, "publish-retain", "Retain", self.publish_retained)
                             .icon(if self.publish_retained {
                                 IconName::Check
                             } else {
@@ -1144,20 +1285,12 @@ impl Workspace {
 
 fn code_preview(
     text: &str,
-    json: bool,
     show_line_numbers: bool,
     selected: Option<u32>,
     theme: Palette,
 ) -> AnyElement {
-    let code = if json {
-        json_text(text, theme).into_any_element()
-    } else {
-        text.to_owned().into_any_element()
-    };
-    let namespace = (
-        if json { "json-preview" } else { "hex-preview" },
-        selected.unwrap_or(0) as usize,
-    );
+    let code = json_text(text, theme).into_any_element();
+    let namespace = ("json-preview", selected.unwrap_or(0) as usize);
     div()
         .id(namespace)
         .flex()
@@ -1220,7 +1353,8 @@ fn plain_preview(text: &str, color: gpui_kit::Rgba) -> AnyElement {
         .text_size(px(12.0))
         .line_height(px(18.0))
         .text_color(color)
-        .child(text.to_owned())
+        .cursor_text()
+        .child(SelectableText::new("payload-plain", text.to_owned()))
         .into_any_element()
 }
 
@@ -1230,9 +1364,13 @@ fn clipboard_text(bytes: Vec<u8>) -> String {
         Ok(text) => text.into_bytes(),
         Err(error) => error.into_bytes(),
     };
+    hex_string(&binary)
+}
+
+fn hex_string(binary: &[u8]) -> String {
     const HEX: &[u8] = b"0123456789ABCDEF";
     let mut text = String::with_capacity(binary.len() * 3);
-    for (index, byte) in binary.into_iter().enumerate() {
+    for (index, &byte) in binary.iter().enumerate() {
         if index != 0 {
             text.push(' ');
         }
@@ -1242,106 +1380,103 @@ fn clipboard_text(bytes: Vec<u8>) -> String {
     text
 }
 
-fn topic_card(theme: Palette, topic: String) -> Div {
-    let title: SharedString = topic
+fn topic_card(theme: Palette, topic: &str, actions: Div) -> Div {
+    let title = topic
         .rsplit('/')
         .next()
         .filter(|part| !part.is_empty())
-        .unwrap_or(&topic)
-        .to_owned()
-        .into();
-    let topic = SharedString::from(topic);
-    let tooltip = topic.clone();
+        .unwrap_or(topic);
     theme
         .surface()
-        .h(px(54.0))
-        .px_3()
         .w_full()
         .min_w_0()
+        .flex_shrink_0()
+        .p_3()
         .flex()
-        .gap_1()
-        .items_center()
+        .flex_col()
+        .gap_2()
         .child(
             div()
-                .size(px(30.0))
                 .flex()
                 .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .rounded(px(7.0))
-                .bg(theme.selected)
-                .text_color(theme.accent)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("#"),
-        )
-        .child(
-            div()
-                .id("inspected-topic-path")
-                .pl_2()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
+                .gap_2()
                 .child(
                     div()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(16.0))
-                        .child(title.clone()),
+                        .size(px(26.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(7.))
+                        .bg(theme.selected)
+                        .child(theme.icon(Glyph::Hash, theme.accent).size(px(15.))),
                 )
-                .when(title != topic, |heading| {
-                    heading.child(
-                        div()
-                            .truncate()
-                            .font_family(PAYLOAD_FONT)
-                            .text_size(px(10.5))
-                            .line_height(px(14.0))
-                            .text_color(theme.secondary)
-                            .child(topic),
-                    )
-                })
-                .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx)),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .cursor_text()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(16.))
+                        .child(SelectableText::new("topic-title", title.to_owned())),
+                )
+                .child(actions.flex_shrink_0()),
         )
+        .when(title != topic, |card| {
+            card.child(
+                div()
+                    .id("inspected-topic-path")
+                    .debug_selector(|| "mqtt-topic-path".into())
+                    .cursor_text()
+                    .font_family(PAYLOAD_FONT)
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .text_color(theme.secondary)
+                    .child(
+                        SelectableText::new("topic-path", topic.to_owned()).highlights(
+                            topic.match_indices('/').map(|(i, _)| {
+                                (
+                                    i..i + 1,
+                                    gpui_kit::HighlightStyle {
+                                        color: Some(theme.accent.into()),
+                                        ..Default::default()
+                                    },
+                                )
+                            }),
+                        ),
+                    ),
+            )
+        })
 }
 
-fn property_row(theme: Palette, first: Div, second: Div) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .child(first)
-        .child(div().w(px(1.0)).h(px(26.0)).bg(theme.border))
-        .child(second)
+fn separator(theme: Palette) -> Div {
+    div().w(px(1.)).h(px(30.)).bg(theme.border)
 }
 
-fn property(theme: Palette, label: &'static str, value: impl IntoElement) -> Div {
+fn metric(theme: Palette, icon: Glyph, label: &'static str, value: impl Into<SharedString>) -> Div {
     div()
         .flex_1()
         .min_w_0()
-        .h(px(37.0))
-        .px_3()
+        .px_2p5()
         .flex()
         .flex_col()
-        .justify_center()
+        .gap_1()
         .child(
             div()
-                .text_color(theme.muted)
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(10.5))
-                .line_height(px(13.0))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .text_size(px(11.))
+                .text_color(theme.secondary)
+                .child(theme.icon(icon, theme.muted).size(px(13.)))
                 .child(label),
         )
         .child(
             div()
-                .w_full()
-                .min_w_0()
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.primary)
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_size(px(12.0))
-                .line_height(px(16.0))
-                .child(value),
+                .child(value.into()),
         )
 }
 
@@ -1389,12 +1524,69 @@ fn caption(theme: Palette, label: &'static str) -> Div {
         .child(label)
 }
 
-fn segment_group(id: &'static str) -> ButtonGroup {
-    ButtonGroup::new(id).small()
+fn segment_group(theme: Palette) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .p(px(3.))
+        .gap(px(2.))
+        .bg(theme.control)
+        .rounded(px(8.))
 }
 
-fn segment(id: impl Into<gpui_kit::ElementId>, label: &'static str, selected: bool) -> Button {
-    selection_button(id, label, selected).debug_selector(|| format!("mqtt-segment-{label}"))
+fn segment(
+    theme: Palette,
+    id: impl Into<gpui_kit::ElementId>,
+    label: &'static str,
+    selected: bool,
+) -> Button {
+    segment_button(theme, id, label, selected).child(
+        div()
+            .text_size(px(10.5))
+            .font_weight(FontWeight::BOLD)
+            .child(label),
+    )
+}
+
+fn segment_button(
+    theme: Palette,
+    id: impl Into<gpui_kit::ElementId>,
+    label: &'static str,
+    selected: bool,
+) -> Button {
+    Button::new(id)
+        .small()
+        .ghost()
+        .accessibility_label(label)
+        .rounded(px(5.))
+        .h(px(21.))
+        .px_2()
+        .text_color(theme.secondary)
+        .when(selected, |b| {
+            b.primary()
+                .bg(theme.accent_fill)
+                .text_color(theme.on_accent)
+        })
+        .toggled(selected)
+        .debug_selector(|| format!("mqtt-segment-{label}"))
+}
+
+fn tab(
+    id: &'static str,
+    label: &'static str,
+    icon: impl Into<Icon>,
+    selected: bool,
+    theme: Palette,
+) -> Button {
+    segment_button(theme, id, label, selected)
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label),
+        )
+        .icon(icon)
+        .h(px(26.))
 }
 
 fn centered_empty(theme: Palette, icon: IconName, title: &'static str, text: &'static str) -> Div {
