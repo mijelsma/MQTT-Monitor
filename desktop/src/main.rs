@@ -25,6 +25,7 @@ mod settings;
 mod terminal;
 mod theme;
 mod topic_tree;
+mod traffic;
 #[cfg(any(target_os = "macos", windows))]
 mod updates;
 mod workspace;

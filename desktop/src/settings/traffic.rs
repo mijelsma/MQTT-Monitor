@@ -28,8 +28,10 @@ fn choice(
                         .checked(value == n)
                         .on_click(move |_, _, cx| {
                             let _ = owner.update(cx, |view, cx| {
+                                let old = view.preferences.traffic;
                                 apply(&mut view.preferences.traffic, n);
                                 view.preferences.traffic.normalize();
+                                view.traffic_defaults(old);
                                 view.save(cx);
                             });
                         }),

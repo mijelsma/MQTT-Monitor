@@ -25,6 +25,7 @@ gpui_kit::assets::icon_assets!(
         ExternalLink,
         TextWrap,
         Braces,
+        Download,
         Network,
         Play,
         Pause,

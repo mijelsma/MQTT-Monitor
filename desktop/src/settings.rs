@@ -294,6 +294,7 @@ impl Workspace {
             .icon(IconName::ChevronLeft)
             .label(match self.settings_origin() {
                 Page::Dashboard => "Dashboard",
+                Page::Traffic => tr("Traffic"),
                 Page::Monitor | Page::Settings => "Monitor",
             })
             .text_color(theme.secondary)

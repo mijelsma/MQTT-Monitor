@@ -1297,7 +1297,12 @@ impl Workspace {
         }
     }
 
-    fn copy_topic_button(&self, topic: &str, theme: Palette, cx: &Context<Self>) -> Button {
+    pub(crate) fn copy_topic_button(
+        &self,
+        topic: &str,
+        theme: Palette,
+        cx: &Context<Self>,
+    ) -> Button {
         let target = CopyTarget::Topic(topic.to_owned());
         let topic = topic.to_owned();
         self.copy_button("copy-topic", &target, tr("Copy topic path"), theme)
@@ -1483,7 +1488,13 @@ fn topic_level(topic: &str, index: usize) -> Option<(usize, &str)> {
 }
 
 impl Workspace {
-    fn topic_card(&self, cx: &Context<Self>, theme: Palette, topic: &str, actions: Div) -> Div {
+    pub(crate) fn topic_card(
+        &self,
+        cx: &Context<Self>,
+        theme: Palette,
+        topic: &str,
+        actions: Div,
+    ) -> Div {
         let title = topic
             .rsplit('/')
             .next()

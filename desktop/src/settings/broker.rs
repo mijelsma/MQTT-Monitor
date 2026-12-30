@@ -1216,6 +1216,7 @@ impl Workspace {
         self.preferences = preferences;
         if index == active {
             self.dashboard.reset();
+            self.traffic.reset();
             self.tree_cursor = None;
             self.reset_message_history();
             self.sync_open_topic();

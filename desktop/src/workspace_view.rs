@@ -76,6 +76,7 @@ impl Render for Workspace {
             Page::Monitor => self.monitor_view(theme, window, cx),
             Page::Settings => self.settings_view(theme, window, cx),
             Page::Dashboard => self.dashboard_view(theme, window, cx),
+            Page::Traffic => self.traffic_view(theme, window, cx),
         };
         div()
             .id("workspace")
@@ -380,6 +381,7 @@ impl Workspace {
                                         view.reset_topic_scroll();
                                         view.tree_cursor = None;
                                         view.dashboard.reset();
+                                        view.traffic.reset();
                                         cx.notify();
                                     });
                                     true
@@ -389,30 +391,12 @@ impl Workspace {
             )
     }
 
-    fn toolbar(&self, theme: Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let width = window.fully_visible_bounds().size.width.as_f32();
-        let single = Self::single_pane(window);
-        #[cfg(any(target_os = "macos", windows))]
-        let available = self.update_state.available();
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let available = false;
-        let reserved = if cfg!(target_os = "ios") {
-            365.0
-        } else {
-            264.0
-        } + if available { 138. } else { 0. };
-        let search_width = if single {
-            (width - 124.0).max(0.0)
-        } else {
-            (width - reserved).clamp(0.0, 512.0)
-        };
-        let compact = single || search_width < 392.0;
-        let search_focused = self.search.read(cx).focus_handle(cx).is_focused(window);
-        let scope = self.monitor.scope;
-        let scope_view = cx.entity().downgrade();
-        let word_view = scope_view.clone();
-        let words = self.monitor.words;
-        let active = self.monitor.active();
+    pub(crate) fn broker_selector(
+        &self,
+        theme: Palette,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
         let brokers: Vec<_> = self
             .preferences
             .brokers
@@ -438,6 +422,185 @@ impl Workspace {
         let broker_view = cx.entity().downgrade();
         let active_broker = self.preferences.active;
         let connected_color = connection_color(theme, self.monitor.connection());
+        theme
+            .surface()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .h(px(TOOLBAR_CONTROL_HEIGHT))
+            .rounded(px(8.0))
+            .child(
+                Button::new("broker-selector")
+                    .small()
+                    .ghost()
+                    .h(px(TOOLBAR_CONTROL_HEIGHT - 2.0))
+                    .rounded(px(7.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(div().size(px(7.0)).rounded_full().bg(connected_color))
+                            .child(
+                                div()
+                                    .max_w(px(if compact { 88.0 } else { 120.0 }))
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(self.preferences.broker().name.clone()),
+                            )
+                            .when(connected_count > 1 && !compact, |row| {
+                                row.child(
+                                    div()
+                                        .text_size(px(10.0))
+                                        .text_color(theme.secondary)
+                                        .child(format!("{connected_count} live")),
+                                )
+                            })
+                            .child(
+                                theme
+                                    .icon(IconName::ChevronDown, theme.muted)
+                                    .size(px(12.0)),
+                            ),
+                    )
+                    .dropdown_menu(move |mut menu, _, cx| {
+                        let menu_view = cx.entity().downgrade();
+                        for (group, indices) in &groups {
+                            if grouped {
+                                menu = menu
+                                    .label(group.clone().unwrap_or_else(|| tr("Ungrouped").into()));
+                            }
+                            for &index in indices {
+                                let (label, state) = &brokers[index];
+                                let label = label.clone();
+                                let state = *state;
+                                let status_color = connection_color(theme, state);
+                                let selected = index == active_broker;
+                                let connected = matches!(
+                                    state,
+                                    ConnectionState::Connected
+                                        | ConnectionState::Connecting
+                                        | ConnectionState::Subscribing
+                                        | ConnectionState::Retrying
+                                );
+                                let select_view = broker_view.clone();
+                                let action_view = broker_view.clone();
+                                let menu_view = menu_view.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::element(move |_, _| {
+                                        let view = action_view.clone();
+                                        let menu = menu_view.clone();
+                                        div()
+                                            .w(px(286.0))
+                                            .h(px(COMPACT_NAV_HEIGHT))
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div().size(px(8.0)).rounded_full().bg(status_color),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .child(
+                                                        div()
+                                                            .truncate()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .child(label.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(10.0))
+                                                            .text_color(theme.secondary)
+                                                            .child(state_name(state)),
+                                                    ),
+                                            )
+                                            .when(selected, |row| {
+                                                row.child(
+                                                    theme
+                                                        .icon(IconName::Check, theme.accent)
+                                                        .size(px(14.0)),
+                                                )
+                                            })
+                                            .child(
+                                                Button::new(("broker-menu-connection", index))
+                                                    .small()
+                                                    .outline()
+                                                    .rounded(px(7.0))
+                                                    .w(px(90.0))
+                                                    .label(if connected {
+                                                        tr("Disconnect")
+                                                    } else {
+                                                        tr("Connect")
+                                                    })
+                                                    .tooltip(if connected {
+                                                        tr("Disconnect broker")
+                                                    } else {
+                                                        tr("Connect broker")
+                                                    })
+                                                    .on_click(move |_, _, cx| {
+                                                        cx.stop_propagation();
+                                                        let _ = view.update(cx, |view, cx| {
+                                                            if connected {
+                                                                view.disconnect_broker(index, cx);
+                                                            } else {
+                                                                view.connect_broker(index, cx);
+                                                            }
+                                                        });
+                                                        let _ = menu.update(cx, |_, cx| {
+                                                            cx.emit(DismissEvent);
+                                                        });
+                                                    }),
+                                            )
+                                    })
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            let _ = select_view.update(cx, |view, cx| {
+                                                view.choose_broker(index, cx)
+                                            });
+                                        },
+                                    ),
+                                );
+                            }
+                        }
+                        let view = broker_view.clone();
+                        menu.separator()
+                            .item(PopupMenuItem::new(tr("Manage Brokers…")).on_click(
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |view, cx| {
+                                        view.show_broker_settings(window, cx);
+                                    });
+                                },
+                            ))
+                    }),
+            )
+    }
+    fn toolbar(&self, theme: Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let width = window.fully_visible_bounds().size.width.as_f32();
+        let single = Self::single_pane(window);
+        #[cfg(any(target_os = "macos", windows))]
+        let available = self.update_state.available();
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let available = false;
+        let reserved = if cfg!(target_os = "ios") {
+            413.0
+        } else {
+            304.0
+        } + if available { 138. } else { 0. };
+        let search_width = if single {
+            (width - 124.0).max(0.0)
+        } else {
+            (width - reserved).clamp(0.0, 512.0)
+        };
+        let compact = single || search_width < 392.0;
+        let search_focused = self.search.read(cx).focus_handle(cx).is_focused(window);
+        let scope = self.monitor.scope;
+        let scope_view = cx.entity().downgrade();
+        let word_view = scope_view.clone();
+        let words = self.monitor.words;
+        let active = self.monitor.active();
         let search = theme
             .surface()
             .h(px(TOOLBAR_CONTROL_HEIGHT))
@@ -557,170 +720,7 @@ impl Workspace {
                     .min_w(px(10.0))
                     .flex_1(),
             )
-            .content(
-                theme
-                    .surface()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .h(px(TOOLBAR_CONTROL_HEIGHT))
-                    .rounded(px(8.0))
-                    .child(
-                        Button::new("broker-selector")
-                            .small()
-                            .ghost()
-                            .h(px(TOOLBAR_CONTROL_HEIGHT - 2.0))
-                            .rounded(px(7.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .child(div().size(px(7.0)).rounded_full().bg(connected_color))
-                                    .child(
-                                        div()
-                                            .max_w(px(if compact { 88.0 } else { 120.0 }))
-                                            .truncate()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(self.preferences.broker().name.clone()),
-                                    )
-                                    .when(connected_count > 1 && !compact, |row| {
-                                        row.child(
-                                            div()
-                                                .text_size(px(10.0))
-                                                .text_color(theme.secondary)
-                                                .child(format!("{connected_count} live")),
-                                        )
-                                    })
-                                    .child(
-                                        theme
-                                            .icon(IconName::ChevronDown, theme.muted)
-                                            .size(px(12.0)),
-                                    ),
-                            )
-                            .dropdown_menu(move |mut menu, _, cx| {
-                                let menu_view = cx.entity().downgrade();
-                                for (group, indices) in &groups {
-                                    if grouped {
-                                        menu = menu.label(
-                                            group.clone().unwrap_or_else(|| tr("Ungrouped").into()),
-                                        );
-                                    }
-                                    for &index in indices {
-                                        let (label, state) = &brokers[index];
-                                        let label = label.clone();
-                                        let state = *state;
-                                        let status_color = connection_color(theme, state);
-                                        let selected = index == active_broker;
-                                        let connected = matches!(
-                                            state,
-                                            ConnectionState::Connected
-                                                | ConnectionState::Connecting
-                                                | ConnectionState::Subscribing
-                                                | ConnectionState::Retrying
-                                        );
-                                        let select_view = broker_view.clone();
-                                        let action_view = broker_view.clone();
-                                        let menu_view = menu_view.clone();
-                                        menu = menu.item(
-                                            PopupMenuItem::element(move |_, _| {
-                                                let view = action_view.clone();
-                                                let menu = menu_view.clone();
-                                                div()
-                                                    .w(px(286.0))
-                                                    .h(px(COMPACT_NAV_HEIGHT))
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .size(px(8.0))
-                                                            .rounded_full()
-                                                            .bg(status_color),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .flex()
-                                                            .flex_col()
-                                                            .child(
-                                                                div()
-                                                                    .truncate()
-                                                                    .font_weight(FontWeight::MEDIUM)
-                                                                    .child(label.clone()),
-                                                            )
-                                                            .child(
-                                                                div()
-                                                                    .text_size(px(10.0))
-                                                                    .text_color(theme.secondary)
-                                                                    .child(state_name(state)),
-                                                            ),
-                                                    )
-                                                    .when(selected, |row| {
-                                                        row.child(
-                                                            theme
-                                                                .icon(IconName::Check, theme.accent)
-                                                                .size(px(14.0)),
-                                                        )
-                                                    })
-                                                    .child(
-                                                        Button::new((
-                                                            "broker-menu-connection",
-                                                            index,
-                                                        ))
-                                                        .small()
-                                                        .outline()
-                                                        .rounded(px(7.0))
-                                                        .w(px(90.0))
-                                                        .label(if connected {
-                                                            tr("Disconnect")
-                                                        } else {
-                                                            tr("Connect")
-                                                        })
-                                                        .tooltip(if connected {
-                                                            tr("Disconnect broker")
-                                                        } else {
-                                                            tr("Connect broker")
-                                                        })
-                                                        .on_click(move |_, _, cx| {
-                                                            cx.stop_propagation();
-                                                            let _ = view.update(cx, |view, cx| {
-                                                                if connected {
-                                                                    view.disconnect_broker(
-                                                                        index, cx,
-                                                                    );
-                                                                } else {
-                                                                    view.connect_broker(index, cx);
-                                                                }
-                                                            });
-                                                            let _ = menu.update(cx, |_, cx| {
-                                                                cx.emit(DismissEvent);
-                                                            });
-                                                        }),
-                                                    )
-                                            })
-                                            .on_click(move |_, _, cx| {
-                                                let _ = select_view.update(cx, |view, cx| {
-                                                    view.choose_broker(index, cx)
-                                                });
-                                            }),
-                                        );
-                                    }
-                                }
-                                let view = broker_view.clone();
-                                menu.separator().item(
-                                    PopupMenuItem::new(tr("Manage Brokers…")).on_click(
-                                        move |_, window, cx| {
-                                            let _ = view.update(cx, |view, cx| {
-                                                view.show_broker_settings(window, cx);
-                                            });
-                                        },
-                                    ),
-                                )
-                            }),
-                    ),
-            )
+            .content(self.broker_selector(theme, compact, cx))
             .content(
                 toolbar_action(
                     "connection",
@@ -742,6 +742,17 @@ impl Workspace {
                         view.connect(cx);
                     }
                 })),
+            )
+            .content(
+                toolbar_action(
+                    "traffic",
+                    gpui_kit::assets::IconName::Network,
+                    tr("Traffic"),
+                )
+                .debug_selector(|| "mqtt-traffic".into())
+                .on_click(
+                    cx.listener(|view, _, window, cx| view.navigate(Page::Traffic, window, cx)),
+                ),
             )
             .content(
                 toolbar_action("dashboard", MonitorIcon::Dashboard, "Dashboard").on_click(

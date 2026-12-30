@@ -29,6 +29,7 @@ pub enum Page {
     Monitor,
     Settings,
     Dashboard,
+    Traffic,
 }
 
 pub struct Workspace {
@@ -73,6 +74,7 @@ pub struct Workspace {
     pub notice: Option<(String, bool)>,
     pub panel_resize: Option<PanelResize>,
     pub dashboard: Dashboard,
+    pub(crate) traffic: crate::traffic::Traffic,
     pub focus: FocusHandle,
     pub route_started: Option<Instant>,
     monitor_refresh: Arc<Notify>,
@@ -327,6 +329,7 @@ impl Workspace {
         inactive_monitors[preferences.active] = None;
         let mut view = Self {
             page: Page::Monitor,
+            traffic: crate::traffic::Traffic::new(preferences.traffic, window, cx),
             compact_inspector: false,
             settings_origin: Page::Monitor,
             monitor: Monitor::new(preferences.default_scope, preferences.default_match),
@@ -420,7 +423,7 @@ impl Workspace {
                     _ = executor.timer(Duration::from_millis(100)) => {}
                     _ = refresh.notified() => {}
                 }
-                let Ok((monitor, dashboard, terminal)) = entity.update(cx, |view, cx| {
+                let Ok((monitor, dashboard, terminal, traffic)) = entity.update(cx, |view, cx| {
                     let states: Vec<_> = (0..view.preferences.brokers.len())
                         .map(|index| {
                             view.broker_monitor(index)
@@ -447,11 +450,12 @@ impl Workspace {
                             Instant::now(),
                         ),
                         view.terminal_request(),
+                        view.traffic_request(cx),
                     )
                 }) else {
                     break;
                 };
-                if monitor.is_none() && dashboard.is_none() {
+                if monitor.is_none() && dashboard.is_none() && traffic.is_none() {
                     continue;
                 }
                 let results = executor
@@ -460,6 +464,7 @@ impl Workspace {
                             monitor.map(|request| request.fetch()),
                             dashboard.map(|request| request.fetch()),
                             terminal.map(|request| request.fetch()),
+                            traffic.map(|request| request.fetch()),
                         )
                     })
                     .await;
@@ -487,6 +492,9 @@ impl Workspace {
                             && let Some(terminal) = &mut view.terminal
                         {
                             changed |= terminal.apply(update);
+                        }
+                        if let Some(result) = results.3 {
+                            changed |= view.traffic_apply(result, cx);
                         }
                         if changed {
                             cx.notify();
@@ -567,7 +575,11 @@ impl Workspace {
         });
         match result {
             Ok(()) => {
+                if let Some(session) = self.broker_monitor(index).and_then(|m| m.session.as_ref()) {
+                    session.set_traffic_retention(self.preferences.traffic.retention_secs);
+                }
                 if index == self.preferences.active {
+                    self.traffic.reset();
                     self.inspector_copy.begin();
                     self.dashboard.reset();
                     self.tree_cursor = None;
@@ -624,6 +636,7 @@ impl Workspace {
         self.tree_cursor = None;
         self.reset_message_history();
         self.dashboard.reset();
+        self.traffic.reset();
         self.preferences.active = index;
         self.sync_open_topic();
         self.reset_topic_scroll();
@@ -640,6 +653,9 @@ impl Workspace {
         self.preferences.language = language;
         crate::i18n::activate(language, cx);
         self.search.update(cx, |input, cx| {
+            input.set_placeholder(tr("Search…"), window, cx)
+        });
+        self.traffic.search.update(cx, |input, cx| {
             input.set_placeholder(tr("Search…"), window, cx)
         });
         self.settings_search.update(cx, |input, cx| {
@@ -771,6 +787,9 @@ impl Workspace {
                 self.settings_origin = self.page;
                 self.settings_search
                     .update(cx, |input, cx| input.set_value("", window, cx));
+            }
+            if page == Page::Traffic {
+                self.refresh_monitor();
             }
             self.page = page;
             self.notice = None;
@@ -1041,6 +1060,12 @@ impl Workspace {
     }
 
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Traffic {
+            self.traffic
+                .search
+                .update(cx, |field, cx| field.focus(window, cx));
+            return;
+        }
         if self.page == Page::Settings {
             if !Self::single_pane(window) {
                 self.settings_search
