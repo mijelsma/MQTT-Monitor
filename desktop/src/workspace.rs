@@ -88,7 +88,7 @@ impl Workspace {
                     Ok(preferences) => {
                         let notice = (first_launch && store.path().exists()).then(|| {
                             (
-                                tr("Imported compatible settings from Flutter.").into(),
+                                tr("Imported settings from a previous version.").into(),
                                 false,
                             )
                         });

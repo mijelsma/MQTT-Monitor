@@ -4,9 +4,9 @@ For quick type checks, run `cargo check --locked --manifest-path desktop/Cargo.t
 
 | Command | Use | Bundle under `target/` |
 | --- | --- | --- |
-| `dev/build-desktop.sh` | Incremental development | `debug/macos/MQTT Monitor GPUI.app` |
-| `dev/build-desktop.sh performance` | Release optimizations with source line information for profiling | `performance/macos/MQTT Monitor GPUI.app` |
-| `dev/build-desktop.sh release` | Release with Cargo’s standard optimizations | `gpui/macos/MQTT Monitor GPUI.app` |
+| `dev/build-desktop.sh` | Incremental development | `debug/macos/MQTT Monitor.app` |
+| `dev/build-desktop.sh performance` | Release optimizations with source line information for profiling | `performance/macos/MQTT Monitor.app` |
+| `dev/build-desktop.sh release` | Release with Cargo’s standard optimizations | `release/macos/MQTT Monitor.app` |
 
 For the executable alone, use `cargo build --locked --manifest-path desktop/Cargo.toml --profile performance` or replace `--profile performance` with `--release`. The app bundle requires macOS 15 or later. Other desktop platforms have received less testing.
 

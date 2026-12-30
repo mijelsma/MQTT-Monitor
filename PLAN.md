@@ -222,7 +222,7 @@ Op macOS gebruikt de GPUI-build Xcode en de Metal Toolchain. Voor de eerste loka
 ```sh
 xcodebuild -downloadComponent MetalToolchain
 dev/build-desktop.sh
-open 'target/debug/macos/MQTT Monitor GPUI.app'
+open 'target/debug/macos/MQTT Monitor.app'
 ```
 
 De gepubliceerde GPUI-versie in deze build is de desktopbasis. In de recentere upstream-code is een iOS-backend aanwezig. Toets die backend met de echte monitor, touch, tekstselectie en systeemtoegankelijkheid voordat de bestaande iPad-interface wordt vervangen. Instellingenpariteit omvat nog taalkeuze, Dart-import, uitgebreidere historie en updates. TLS en authenticatie zijn nodig voor de bestaande beveiligde brokers. [Upstream iOS-backend](https://github.com/zed-industries/zed/blob/main/crates/gpui_platform/src/gpui_platform.rs)

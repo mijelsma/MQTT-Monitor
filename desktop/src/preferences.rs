@@ -577,19 +577,29 @@ impl PreferenceStore {
     }
 
     pub fn open() -> Result<Self> {
-        // Release settings belong to the user, independent of the UI toolkit.
-        // Keep development builds separate so they cannot overwrite a live profile.
-        if option_env!("MQTT_RELEASE_VERSION").is_some() && cfg!(any(windows, target_os = "macos"))
-        {
-            let dirs =
-                directories::BaseDirs::new().context(tr("No settings directory is available."))?;
-            return Ok(Self(
-                dirs.config_dir().join("MQTT Monitor").join("settings.json"),
-            ));
+        let dirs =
+            directories::BaseDirs::new().context(tr("No settings directory is available."))?;
+        Ok(Self(
+            dirs.config_dir().join("MQTT Monitor").join("settings.json"),
+        ))
+    }
+
+    // Only consult the former development directory on first launch. Never
+    // replace an existing profile or remove the original file.
+    fn import_previous(&self, previous: &Path) -> Result<Option<Preferences>> {
+        if self.0.try_exists()? || !previous.try_exists()? {
+            return Ok(None);
         }
-        let config = ProjectDirs::from("com", "Michel Jelsma", "MQTT Monitor GPUI")
-            .context(tr("No settings directory is available."))?;
-        Ok(Self(config.config_dir().join("settings.json")))
+        let bytes = fs::read(previous)?;
+        let prefs =
+            serde_json::from_slice(&bytes).context(tr("The settings file could not be read."))?;
+        let folder = self.0.parent().context(tr("Missing settings directory."))?;
+        fs::create_dir_all(folder)?;
+        let mut file = NamedTempFile::new_in(folder)?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        file.persist_noclobber(&self.0)?;
+        Ok(Some(prefs))
     }
 
     pub fn path(&self) -> &Path {
@@ -604,12 +614,17 @@ impl PreferenceStore {
                 if error.kind() == io::ErrorKind::NotFound
                     && Self::open().is_ok_and(|standard| standard.0 == self.0) =>
             {
-                match crate::flutter_migration::load_from_flutter()? {
-                    Some(imported) => {
-                        self.write(&imported)?;
-                        imported
-                    }
-                    None => Preferences::default(),
+                let previous = ProjectDirs::from("com", "Michel Jelsma", "MQTT Monitor GPUI")
+                    .context(tr("No settings directory is available."))?;
+                if let Some(imported) =
+                    self.import_previous(&previous.config_dir().join("settings.json"))?
+                {
+                    imported
+                } else if let Some(imported) = crate::flutter_migration::load_from_flutter()? {
+                    self.write(&imported)?;
+                    imported
+                } else {
+                    Preferences::default()
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Preferences::default(),
@@ -679,6 +694,27 @@ impl PreferenceStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previous_settings_are_imported_once_without_overwriting_either_profile() {
+        let temp = tempfile::tempdir().unwrap();
+        let old = temp.path().join("old.json");
+        let store = PreferenceStore(temp.path().join("MQTT Monitor/settings.json"));
+        fs::write(&old, b"invalid").unwrap();
+        assert!(store.import_previous(&old).is_err());
+        assert!(!store.path().exists());
+        let data = br#"{"brokers":[{"name":"Studio"}],"unknownField":true}"#;
+        fs::write(&old, data).unwrap();
+        let imported = store.import_previous(&old).unwrap().unwrap();
+        assert_eq!(imported.broker().name, "Studio");
+        assert_eq!(fs::read(store.path()).unwrap(), data);
+        let mut current = store.read().unwrap();
+        current.brokers[0].name = "Current".into();
+        store.write(&current).unwrap();
+        assert!(store.import_previous(&old).unwrap().is_none());
+        assert_eq!(store.read().unwrap().broker().name, "Current");
+        assert_eq!(fs::read(&old).unwrap(), data);
+    }
 
     #[test]
     fn legacy_password_migration_retries_until_the_settings_are_persisted() {

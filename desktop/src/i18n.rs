@@ -249,8 +249,8 @@ pub fn tr(english: &'static str) -> &'static str {
             "Importeer brokerprofielen, grafieken, snelkoppelingen en variabelen uit Flutter. De huidige instellingen en verbindingen blijven behouden."
         }
         "Import from Flutter" => "Importeren uit Flutter",
-        "Imported compatible settings from Flutter." => {
-            "Compatibele Flutter-instellingen geïmporteerd."
+        "Imported settings from a previous version." => {
+            "Instellingen uit een vorige versie geïmporteerd."
         }
         "Incoming messages will populate the tree again." => {
             "Nieuwe berichten vullen de boom weer."

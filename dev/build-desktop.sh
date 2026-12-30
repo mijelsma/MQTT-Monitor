@@ -22,20 +22,13 @@ if [[ "$(uname -s)" != Darwin ]]; then
     exit 0
 fi
 
-# Keep the existing release bundle location separate from development builds.
-bundle_dir="$target_dir/$output/macos"
-if [[ "$profile" == release ]]; then
-    bundle_dir="$target_dir/gpui/macos"
-fi
-app="$bundle_dir/MQTT Monitor GPUI.app"
+app="$target_dir/$output/macos/MQTT Monitor.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
-cp "$binary" "$app/Contents/MacOS/MQTT Monitor GPUI"
+cp "$binary" "$app/Contents/MacOS/MQTT Monitor"
 cp apple/MQTTMonitor/AppIcon.icns "$resources/AppIcon.icns"
 cp apple/macos.plist "$app/Contents/Info.plist"
-plutil -replace CFBundleIdentifier -string com.micheljelsma.mqttmonitor.gpui "$app/Contents/Info.plist"
-plutil -replace CFBundleName -string 'MQTT Monitor GPUI' "$app/Contents/Info.plist"
-plutil -replace CFBundleExecutable -string 'MQTT Monitor GPUI' "$app/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string com.micheljelsma.mqttmonitor.dev "$app/Contents/Info.plist"
 plutil -replace LSMinimumSystemVersion -string '15.0' "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

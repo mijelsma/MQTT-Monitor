@@ -130,7 +130,7 @@ MQTT Monitor has no analytics or automatic crash reporting. The desktop app cont
 | macOS | `~/Library/Application Support/MQTT Monitor/settings.json` |
 | Windows | `%APPDATA%\MQTT Monitor\settings.json` |
 
-Find your exact path under **Settings → Advanced → Storage**. Development builds use a separate location.
+Find your exact path under **Settings → Advanced → Storage**. Local and packaged builds use the same file.
 
 ## Building from source
 
@@ -148,7 +148,7 @@ To build and open a macOS development bundle, run
 
 ```sh
 dev/build-desktop.sh
-open "target/debug/macos/MQTT Monitor GPUI.app"
+open "target/debug/macos/MQTT Monitor.app"
 ```
 
 ### Tests
@@ -169,7 +169,7 @@ On an Apple silicon Mac with Xcode and the iOS SDK installed, run the following 
 
 ```sh
 rustup target add aarch64-apple-ios-sim aarch64-apple-ios
-open apple/MQTTMonitorGPUI.xcodeproj
+open apple/MQTTMonitor.xcodeproj
 ```
 
 Select an iPad simulator or a paired iPad running iPadOS 17 or later and choose **Product → Run**. For a physical device, select your development team under **Signing & Capabilities** first. Xcode runs `dev/build-ipad.sh` to build the Rust executable and handles packaging and signing.

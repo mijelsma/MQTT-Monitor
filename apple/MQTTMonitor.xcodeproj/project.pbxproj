@@ -17,7 +17,7 @@
 		29DBAEF0D1FD182A748755A0 /* NotoSans-LICENSE */ = {isa = PBXFileReference; includeInIndex = 1; name = "NotoSans-LICENSE"; path = "../desktop/fonts/NotoSans-LICENSE"; sourceTree = "<group>"; };
 		3815C09BA1B30BD5D577E173 /* build-ipad.sh */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.script.sh; name = "build-ipad.sh"; path = "../dev/build-ipad.sh"; sourceTree = "<group>"; };
 		5B707089ACD4F90972107B78 /* GPUI.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = GPUI.xcassets; sourceTree = "<group>"; };
-		DFF1A2C3B87503C93FE972D0 /* MQTTMonitorGPUI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MQTTMonitorGPUI.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DFF1A2C3B87503C93FE972D0 /* MQTT Monitor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MQTT Monitor.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		FD1F3549186CDC5D7EE79191 /* GPUI-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "GPUI-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -37,7 +37,7 @@
 		F34BAAA47B4D72059DEC6656 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				DFF1A2C3B87503C93FE972D0 /* MQTTMonitorGPUI.app */,
+				DFF1A2C3B87503C93FE972D0 /* MQTT Monitor.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -45,20 +45,20 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		2049012AA37A132DDAF6870E /* MQTTMonitorGPUI */ = {
+		2049012AA37A132DDAF6870E /* MQTT Monitor */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = B8A105E8EAF90BAB7473CF49 /* Build configuration list for PBXNativeTarget "MQTTMonitorGPUI" */;
+			buildConfigurationList = B8A105E8EAF90BAB7473CF49 /* Build configuration list for PBXNativeTarget "MQTT Monitor" */;
 			buildPhases = (
-				5A8E7C8D7AFD8C0BE5AFEB4C /* Build GPUI with Cargo */,
+				5A8E7C8D7AFD8C0BE5AFEB4C /* Build MQTT Monitor with Cargo */,
 				01A77F25A6C95B0E75CEAED7 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = MQTTMonitorGPUI;
-			productName = MQTTMonitorGPUI;
-			productReference = DFF1A2C3B87503C93FE972D0 /* MQTTMonitorGPUI.app */;
+			name = "MQTT Monitor";
+			productName = "MQTT Monitor";
+			productReference = DFF1A2C3B87503C93FE972D0 /* MQTT Monitor.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -70,7 +70,7 @@
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
 			};
-			buildConfigurationList = 5240BE992BC856D1D11B9F48 /* Build configuration list for PBXProject "MQTTMonitorGPUI" */;
+			buildConfigurationList = 5240BE992BC856D1D11B9F48 /* Build configuration list for PBXProject "MQTTMonitor" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -85,7 +85,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				2049012AA37A132DDAF6870E /* MQTTMonitorGPUI */,
+				2049012AA37A132DDAF6870E /* MQTT Monitor */,
 			);
 		};
 /* End PBXProject section */
@@ -104,7 +104,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		5A8E7C8D7AFD8C0BE5AFEB4C /* Build GPUI with Cargo */ = {
+		5A8E7C8D7AFD8C0BE5AFEB4C /* Build MQTT Monitor with Cargo */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -114,7 +114,7 @@
 			);
 			inputPaths = (
 			);
-			name = "Build GPUI with Cargo";
+			name = "Build MQTT Monitor with Cargo";
 			outputFileListPaths = (
 			);
 			outputPaths = (
@@ -294,7 +294,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		5240BE992BC856D1D11B9F48 /* Build configuration list for PBXProject "MQTTMonitorGPUI" */ = {
+		5240BE992BC856D1D11B9F48 /* Build configuration list for PBXProject "MQTTMonitor" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				DDD006AA2034120EC91959CD /* Debug */,
@@ -303,7 +303,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		B8A105E8EAF90BAB7473CF49 /* Build configuration list for PBXNativeTarget "MQTTMonitorGPUI" */ = {
+		B8A105E8EAF90BAB7473CF49 /* Build configuration list for PBXNativeTarget "MQTT Monitor" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				42A09D47F5F0EA6883507DDE /* Release */,
