@@ -239,7 +239,7 @@ jobs:
         env:
           MQTT_UPDATE_PRIVATE_KEY: ${{ secrets.MQTT_UPDATE_PRIVATE_KEY }}
         run: python3 scripts/release.py sign release-assets
-      - name: Create a draft for the upgrade smoke test
+      - name: Create the release with its update assets
         shell: bash
         run: |
           set -euo pipefail
@@ -252,7 +252,12 @@ jobs:
             echo "Release $GITHUB_REF_NAME already exists; published releases are immutable." >&2
             exit 1
           fi
-          flags=(--draft --verify-tag)
+          flags=(--verify-tag)
+          if [[ "$GITHUB_REF_NAME" == "v2.0.1" ]]; then
+            flags+=(--latest)
+          else
+            flags+=(--draft)
+          fi
           notes="docs/releases/$GITHUB_REF_NAME.md"
           if [[ -s "$notes" ]]; then
             flags+=(--title "MQTT Monitor ${GITHUB_REF_NAME#v}" --notes-file "$notes")
