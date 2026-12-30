@@ -1,88 +1,165 @@
-# MQTT Monitor
+<h1 align="center">MQTT Monitor</h1>
 
-Choose **Settings → Appearance → Language** to follow your system language (Dutch or English, with English as fallback), or select a language explicitly. Changes take effect immediately.
+<p align="center">
+  A fast, native desktop MQTT client for seeing what's actually happening on your broker.
+</p>
 
-MQTT Monitor is a native desktop client for exploring MQTT traffic. It is built in **Rust**, with a [GPUI Kit](https://gpui-kit.com/) desktop interface and an asynchronous MQTT engine.
+<p align="center">
+  <a href="https://github.com/mijelsma/MQTT-Monitor/releases/latest">
+    <strong>⬇️ Download MQTT Monitor</strong>
+  </a>
+</p>
 
-Connect to your brokers, follow messages as they arrive, inspect payloads and history, and publish messages from one workspace.
+<p align="center">
+  <a href="https://github.com/mijelsma/MQTT-Monitor/releases/latest">
+    <img src="https://img.shields.io/github/v/release/mijelsma/MQTT-Monitor?label=latest%20release" alt="Latest release">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/mijelsma/MQTT-Monitor" alt="License">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/micheljelsma">
+    <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support MQTT Monitor on Ko-fi">
+  </a>
+  <br>
+  <sub>If MQTT Monitor saves you time, consider supporting its development ☕</sub>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/monitor.png">
+    <img src="docs/images/monitor-light.png" alt="The live topic tree and the JSON payload for studio/air/climate" width="95%">
+  </picture>
+</p>
+
+---
+
+## Download
+
+[GitHub Releases](https://github.com/mijelsma/MQTT-Monitor/releases/latest) has the latest published build. This branch shows the Rust version of MQTT Monitor. Until the first stable 2.x release, the download button points to 1.x.
+
+| Platform | Desktop package |
+| --- | --- |
+| macOS 15 or later | Universal DMG for Apple silicon and Intel |
+| Windows 10 or 11 | Per-user x64 installer |
+
+**Already running v1.1.1?** On supported systems with the GitHub updater enabled, check for updates inside the app once v2 is published. Beta releases are opt-in. The [upgrade notes](#updating-from-1x) cover settings and passwords.
+
+Linux users can still download the [Flutter release](https://github.com/mijelsma/MQTT-Monitor/releases/tag/v1.1.1). The [iPadOS preview](#ipados-preview-gpui) builds from source with Xcode.
+
+## Why MQTT Monitor?
+
+I wanted to see what my devices were doing while I was working on them. When a fan suddenly speeds up, I want to find the sensor reading that changed, compare it with the previous one and check the device log. And sometimes I want to send a command while I watch the result.
+
+That's the workflow behind MQTT Monitor. Version 2 uses **Rust** and [GPUI Kit](https://gpui-kit.com/) for the desktop app. The topic tree, history, terminal and dashboard all share the same broker connection.
+
+## Contents
+
+- [Features](#features) · [Message history](#message-history-and-diffs) · [Terminal](#device-logs-in-the-terminal) · [Dashboard](#turn-mqtt-values-into-a-dashboard)
+- [Updating from 1.x](#updating-from-1x) · [Privacy](#privacy)
+- [Building from source](#building-from-source) · [Reporting issues](#reporting-issues) · [Support](#support-the-project) · [License](#license)
 
 ## Features
 
-- Connect to multiple brokers and organize saved profiles into groups.
-- Use MQTT 3.1.1 or MQTT 5, multiple subscriptions, and configurable QoS.
-- Authenticate with a username and password, or configure TLS with a custom CA and client certificate.
-- Browse and search a live topic tree, inspect JSON and other payloads, and keep configurable message history per subscription.
-- Publish messages, save shortcuts, use variables, and chart numeric values.
-- Choose light or dark mode, theme colors, panel layout, and connection behavior at startup.
-- Import Flutter broker profiles, charts, shortcuts and variables on macOS and Windows.
+### Broker connections
 
-## Settings and desktop updates
+Keep several brokers connected and group profiles by site or project. Each profile has its own subscriptions, QoS and history limits. Choose MQTT 3.1.1 or MQTT 5 and configure TLS, a custom CA or a client certificate. On startup, connect automatically, restore the previous connections or stay disconnected.
 
-**Settings → Monitoring** controls the rate interval and the QoS and history defaults for new subscriptions. Saved filters keep their current values.
+### A live topic tree
 
-On the first launch of a packaged v2 release, MQTT Monitor imports compatible settings from Flutter if the new settings file is missing. **Settings → Advanced → Storage** shows its location. On macOS this is `~/Library/Application Support/MQTT Monitor/settings.json`. On Windows it is `%APPDATA%\MQTT Monitor\settings.json`. Local development builds have separate settings. **Edit broker → Security → Password storage** uses the system vault by default on macOS, Windows and iPad. Choose **settings.json** and save to keep the password as readable text in that broker's `password` field. Anyone who can read the file or a backup can read the password. Choose the vault again and save to replace the field with a protected reference. Older copies of the file may still contain the original password. A settings file can still contain private topics, variables and saved messages.
+Search topics and payloads while messages arrive. Activity highlights and message counts help you spot a busy branch. Click a single level in a topic path to copy a serial number, drag to select part of a path or copy the whole topic.
 
-Signed desktop builds check GitHub Releases at startup. Use **Settings → About → Software updates** to check manually, opt into beta releases, download a verified update and restart. The monitor toolbar shows an update button when a newer build is available. iPad builds use Apple distribution. See [release and upgrade checks](scripts/RELEASING.md).
+Inspect a payload as text, formatted JSON or a hex dump with offsets and ASCII. To clear a retained message, click **Retained ×** and confirm. MQTT Monitor publishes an empty retained message to that exact topic. This changes the broker's stored value and keeps the local history.
 
-## Inspect and compare messages
+### Message history and diffs
 
-In **Message**, click a topic level to copy it, or drag over part of the topic path to select it and copy it with Cmd+C or Ctrl+C. The copy button still copies the entire topic. Use **Retained ×** on a current retained message to clear the broker’s stored value after confirmation. This sends an empty retained message to the exact topic. It leaves local history intact. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.
+Select a message in **History** to compare it with the one before it. Scroll through the list with the comparison open. Choose **Diff** for an inline view or **Split** for side-by-side changes. Pin one message to use it as a baseline while you browse.
 
-**Bytes** shows the buffered payload with hexadecimal offsets and an ASCII column. Narrow panes show eight bytes per row instead of sixteen.
+<p align="center">
+  <img src="docs/images/history.png" alt="Side-by-side changes to CO₂ and fan speed in two consecutive JSON messages" width="95%">
+</p>
 
-For a complete JSON preview in **Message** or **History → Payload**, use **Minify** to collapse it to one line and **Prettify** to restore indentation. Both views use **Settings → Inspector → Payload reader → Prettify JSON** when you select a topic. The toolbar changes the format for the current topic only. Copy still uses the original payload.
+Set a history limit per subscription and give the topic you're inspecting a larger buffer. **Settings → Inspector → Open topic history** defaults to 5,000 messages. The extra history starts when you select the topic.
 
-Set **Max items per inline array** in the same panel to a value from 1 to 10 (default 1). At 3, Pretty JSON shows `[0, 0, 0]` on one line and splits four values across lines. Arrays containing objects or other arrays always expand. This also applies to Pretty JSON in the terminal.
+### Device logs in the terminal
 
-In **History**, click a row or use the up and down buttons to browse messages without leaving the list. Each selection is compared with the immediately preceding message on the same topic. Choose **Payload** to read the selected message, **Diff** for inline changes, or **Split** for synchronized columns. The default layout adapts to the pane width. When the preceding message is unavailable, the selected payload appears instead.
+Open **Terminal** on a log topic to follow ESPHome or other device output in ANSI color. Turn off line wrapping to scroll across long lines, or format JSON as it arrives. Scroll up to pause following and click **Latest** to catch up.
 
-Pin a row to compare several messages against the same baseline. Unpin it to resume comparing with the previous message. Red marks removals and green marks additions. Use the swap button to reverse the comparison. JSON is formatted by field when possible. Choose **RAW** to compare the original content. Binary payloads are compared in hexadecimal. Comparison requires both payloads to be available and supports up to 1 MiB per message.
+<p align="center">
+  <img src="docs/images/terminal.png" alt="Live, color-coded MQTT logs from a demo gateway" width="95%">
+</p>
 
-## Topic terminal
+For example, listen on `studio/gateway/logs`, change **Send to** to `studio/gateway/command` and send `status`. The terminal publishes the text over MQTT. It never runs local shell commands.
 
-Select a topic in the tree and open **Terminal** next to **Message** and **History**. The terminal starts with available messages and follows new ones. It renders ANSI colors from devices such as ESPHome. Scroll up to read older output, use **Latest** to resume following, or clear the screen without deleting topic history. Copy exports plain text.
+### Turn MQTT values into a dashboard
 
-Choose **Wrap lines** and **Default JSON format** in **Settings → Inspector → Terminal**. New installations start with wrapping enabled and JSON as received. Switch it off to scroll sideways through long lines. Vertical scrolling and live following still work. In the **JSON** menu, choose **Original** (default), **Prettify JSON** or **Minify JSON**. Formatting applies to complete JSON objects and arrays in the terminal, including messages already on screen. Logs, command input and copied text are unchanged. Toolbar changes last until you close the terminal. Opening it again restores your defaults.
+Add a numeric topic or a field inside a JSON payload to a chart. Give it a title and unit, choose lines or bars, and pause the dashboard to inspect a change.
 
-**Settings → Inspector → Open topic history** extends the selected topic’s history to 5,000 messages by default, even for a subscription with history disabled. Drag the slider or type a value from 1 to 10,000. Turn off **Open topic history** to keep the normal limits. In **Edit broker → Subscriptions**, edit a filter to set its own limit from 1 to 1,000 in the same way. Switching topics or brokers restores the previous limit. Earlier discarded messages cannot be recovered. Archived payloads share an 8 MiB buffer. Terminal output is limited to 8 MiB and 16 KiB per message.
+<p align="center">
+  <img src="docs/images/dashboard-light.png" alt="Live charts for temperature, humidity, power and other sample sensors" width="95%">
+</p>
 
-**Send to** initially matches the listening topic. Change it to a command topic to keep receiving logs while sending commands. Press **Enter** or **Send** to publish the literal text with the default QoS and retain off. Up and Down recall recent commands during the terminal session. The input sends MQTT messages only. It never runs local shell commands.
+### Message shortcuts, with variables
 
-## Performance
+Save frequently used messages as shortcuts. Define a variable named `room` with the value `studio` and use `${room}/lighting/desk/set` as the publish topic. Broker-specific values take precedence over shared ones.
 
-An earlier Rust/GPUI measurement build processed the following message rates on an Apple M1 Pro with 16 GiB RAM:
+### Make it feel like yours
 
-| Payload size | Live messages processed per second |
-| --- | ---: |
-| 256 B | 1,466,485 |
-| 32 KiB | 120,791 |
-| 1 MiB | 4,244 |
+Choose a light or dark theme, accent color and topic row spacing. **Settings → Appearance → Language** offers English, Dutch and the system language. Set your defaults for JSON formatting, inline arrays and terminal wrapping in **Settings → Inspector**.
 
-These are medians of two short runs per payload size, using MQTT 5 with QoS 1 over a direct local TCP connection. The real monitor window was open with 2,050 topic-tree rows expanded. All frames sent in these runs were acknowledged and processed. The source, connection, payload size, history settings, and hardware affect the result. These measurements predate later changes to broker connections and history, so they are not a benchmark of the current release.
+See the [reader and terminal guide](docs/inspector.md) for all controls, defaults and buffer limits.
 
-## Build from source
+## Updating from 1.x
 
-Install [Rust 1.100 or later](https://rustup.rs/), clone the repository, and run:
+The first time a packaged v2 build starts without a settings file, it imports compatible Flutter profiles, subscriptions, shortcuts, variables, charts and preferences. The original Flutter files stay in place. Custom dashboard layouts and some styling don't carry over. Keep certificate files at their existing paths.
+
+When a broker first needs its old password, MQTT Monitor reads it from the previous credential store and saves it in the new settings file. macOS may ask for Keychain access. If the old password is unavailable, enter it once in the broker editor.
+
+In v2, use **Settings → About → Software updates** to check GitHub Releases, choose whether to include betas and install a verified update. The toolbar also shows when an update is available. See [desktop release checks](scripts/RELEASING.md) for packaging and signing details.
+
+## Privacy
+
+MQTT Monitor has no analytics or automatic crash reporting. The desktop app contacts your configured brokers and checks GitHub Releases for updates by default. You can turn off automatic checks in Settings.
+
+**Broker passwords are stored as plain text in `settings.json`.** Anyone with access to the file or a backup can read them. It can also contain private topics, variables and saved messages. Keep it out of version control and issue reports.
+
+| Packaged app | Settings file |
+| --- | --- |
+| macOS | `~/Library/Application Support/MQTT Monitor/settings.json` |
+| Windows | `%APPDATA%\MQTT Monitor\settings.json` |
+
+Find your exact path under **Settings → Advanced → Storage**. Development builds use a separate location.
+
+## Building from source
+
+Install [Rust 1.100 or later](https://rustup.rs/) and the native build tools for your platform. On macOS, use Xcode with the Metal toolchain. On Windows, install the Visual Studio C++ desktop workload and Windows SDK.
+
+From a terminal, run
 
 ```sh
-git clone https://github.com/mijelsma/MQTT-Monitor.git
+git clone --branch feature/rust-port https://github.com/mijelsma/MQTT-Monitor.git
 cd MQTT-Monitor
 cargo run --locked --manifest-path desktop/Cargo.toml
 ```
 
-For quick type checks, run `cargo check --locked --manifest-path desktop/Cargo.toml`. For a macOS app bundle, choose a profile below. The default is now `dev`.
+To build and open a macOS development bundle, run
 
-| Command | Use | Bundle under `target/` |
-| --- | --- | --- |
-| `dev/build-desktop.sh` | Incremental development | `debug/macos/MQTT Monitor GPUI.app` |
-| `dev/build-desktop.sh performance` | Release optimizations with source line information for profiling | `performance/macos/MQTT Monitor GPUI.app` |
-| `dev/build-desktop.sh release` | Release with Cargo’s standard optimizations | `gpui/macos/MQTT Monitor GPUI.app` |
+```sh
+dev/build-desktop.sh
+open "target/debug/macos/MQTT Monitor GPUI.app"
+```
 
-For the executable alone, use `cargo build --locked --manifest-path desktop/Cargo.toml --profile performance` or replace `--profile performance` with `--release`. The app bundle requires macOS 15 or later. Other desktop platforms have received less testing.
+### Tests
 
-Run Cargo from this repository so it reads `.cargo/config.toml`. The core, desktop app and Xcode use the same `target/` directory. Cargo stores separate artifacts per profile and platform, so the first build of each will still compile dependencies. Development builds retain file and line information for the app and MQTT core. To debug a dependency, override the dependency in Cargo’s profile settings.
+```sh
+cargo test --locked --lib
+cargo test --locked --manifest-path desktop/Cargo.toml
+python3 -m unittest discover -s scripts
+```
 
-The default limit is six parallel jobs. Override it for one invocation with `CARGO_BUILD_JOBS=4 dev/build-desktop.sh`. To inspect build times, add `--timings` to a Cargo build and open `target/cargo-timings/cargo-timing.html`.
+See [development notes](docs/development.md) for local broker tests, build profiles and performance measurements.
 
 ### iPadOS preview (GPUI)
 
@@ -97,16 +174,32 @@ open apple/MQTTMonitorGPUI.xcodeproj
 
 Select an iPad simulator or a paired iPad running iPadOS 17 or later and choose **Product → Run**. For a physical device, select your development team under **Signing & Capabilities** first. Xcode runs `dev/build-ipad.sh` to build the Rust executable and handles packaging and signing.
 
-The default broker is `127.0.0.1:1884`. On a real iPad, edit the profile under **Settings → Brokers** to use the broker’s reachable host and port. Allow local network access for LAN brokers. Passwords use Keychain. TLS server verification uses the iPad trust store. Custom CA and client certificate file selection are unavailable in this preview.
+The default broker is `127.0.0.1:1884`. On a real iPad, edit the profile under **Settings → Brokers** to use the broker’s reachable host and port. Allow local network access for LAN brokers. TLS server verification uses the iPad trust store. Custom CA and client certificate file selection are unavailable in this preview.
 
 Below 680 points of available width, tap a leaf topic to open the inspector and use **Topics** to return. The iPad bundle includes [Noto Sans](desktop/fonts/NotoSans-LICENSE) and [Fira Mono](desktop/fonts/FiraMono-LICENSE) under the SIL Open Font License.
 
-## Issues and support
+## Reporting Issues
 
-Found a bug or have a feature request? [Open an issue](https://github.com/mijelsma/MQTT-Monitor/issues) and include your operating system, the steps to reproduce it, and any relevant error messages.
+[Open an issue](https://github.com/mijelsma/MQTT-Monitor/issues) with your operating system, MQTT Monitor version, steps to reproduce the problem and what you expected to see. Include error messages or a screenshot if helpful. Remove sensitive topics, hostnames, payloads and credentials first.
 
-If MQTT Monitor is useful to you, you can [support its development on Ko-fi](https://ko-fi.com/micheljelsma).
+---
+
+## Support the Project
+
+MQTT Monitor is open source and maintained in my spare time.
+
+If it saves you time and you'd like to support continued development, you can buy me a coffee on Ko-fi.
+
+<p align="center">
+  <a href="https://ko-fi.com/micheljelsma">
+    <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support MQTT Monitor on Ko-fi">
+  </a>
+</p>
+
+If you find MQTT Monitor useful, **starring the repository also helps other MQTT users discover it.**
+
+---
 
 ## License
 
-MQTT Monitor is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+MQTT Monitor is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
