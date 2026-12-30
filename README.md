@@ -5,7 +5,7 @@
 <h1 align="center">MQTT Monitor</h1>
 
 <p align="center">
-  A desktop MQTT client for macOS and Windows, written in Rust.<br>
+  A desktop MQTT client for macOS, Windows and Linux, written in Rust.<br>
   Browse topics, compare messages and follow device logs as they arrive.
 </p>
 
@@ -26,8 +26,9 @@ Download the [latest release](https://github.com/mijelsma/MQTT-Monitor/releases/
 | --- | --- |
 | macOS 15 or later · Apple silicon and Intel | Open the universal `.dmg` and drag **MQTT Monitor** to Applications. |
 | Windows 10 or 11 · x64 | Run the installer ending in `-windows-setup.exe`. |
+| Linux · x86-64 | On Ubuntu 24.04, install the downloaded package with `sudo apt install ./mqtt-monitor-*-linux-amd64.deb`. Alternatively, unpack the Linux ZIP and run `./mqtt_monitor`. |
 
-[Linux downloads for v1.1.1](https://github.com/mijelsma/MQTT-Monitor/releases/tag/v1.1.1) · [iPadOS preview](docs/development.md#ipados-preview)
+[Build the iPadOS preview](docs/development.md#ipados-preview)
 
 1. Open **Settings → Brokers → Add broker**. Give the connection a name, enter the host and port, then add credentials or TLS certificates if needed.
 2. Under **Subscriptions**, keep `#` to see everything your account can read, or use a filter like `studio/#`. You can set the QoS and history limit for each filter.
@@ -94,7 +95,9 @@ On a fresh v2 setup, MQTT Monitor automatically imports compatible broker profil
 
 When a broker first needs its password, MQTT Monitor reads it from the previous credential store and saves it locally. macOS may ask for Keychain access. If the password is unavailable, enter it once in the broker editor.
 
-For future updates, open **Settings → About**. You can check for updates, install a verified release or opt into betas.
+On macOS and Windows, open **Settings → About** to check for updates, install a verified release or opt into betas.
+
+On Linux, install the new package manually. Linux builds don’t import v1 profiles or offer automatic updates. Keep your v1 configuration until you’ve set up your brokers in v2.
 
 ## Settings and privacy
 
@@ -108,8 +111,9 @@ Use **Settings → Advanced → Export settings** to move your setup to another 
 | --- | --- |
 | macOS | `~/Library/Application Support/MQTT Monitor/settings.json` |
 | Windows | `%APPDATA%\MQTT Monitor\settings.json` |
+| Linux | `$XDG_CONFIG_HOME/MQTT Monitor/settings.json` (defaults to `~/.config/MQTT Monitor/settings.json`) |
 
-MQTT Monitor has no analytics or automatic crash reporting. It checks GitHub Releases for updates by default. You can turn off those checks in **Settings → About**.
+MQTT Monitor has no analytics or automatic crash reporting. On macOS and Windows, it checks GitHub Releases for updates by default. You can turn off those checks in **Settings → About**.
 
 ## Building from source
 

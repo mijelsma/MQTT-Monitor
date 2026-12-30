@@ -4,6 +4,8 @@
 
 Install [Rust 1.100 or later](https://rustup.rs/) and the native build tools for your platform. On macOS, use Xcode with the Metal toolchain. On Windows, install the Visual Studio C++ desktop workload and Windows SDK.
 
+On Linux, use the [Ubuntu packages listed in the Linux build job](../.github/workflows/release.yml) and a desktop session with X11 or Wayland. See [Linux packaging](../scripts/RELEASING.md#linux-packages) for download formats and checks.
+
 Run the desktop client from the repository root.
 
 ```sh

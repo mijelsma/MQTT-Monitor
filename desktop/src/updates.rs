@@ -1,4 +1,5 @@
 //! Only release builds with a pinned public key can install updates.
+use crate::VERSION;
 use crate::workspace::Workspace;
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::Context;
@@ -21,10 +22,6 @@ mod windows;
 const REPO: &str = "mijelsma/MQTT-Monitor";
 const PLATFORM: &str = std::env::consts::OS;
 const MAX_SIZE: u64 = 512 * 1024 * 1024;
-pub const VERSION: &str = match option_env!("MQTT_RELEASE_VERSION") {
-    Some(v) => v,
-    None => "2.0.0-dev.0",
-};
 const KEY: Option<&str> = option_env!("MQTT_UPDATE_PUBLIC_KEY");
 
 pub fn enabled() -> bool {

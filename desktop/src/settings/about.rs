@@ -1,13 +1,9 @@
 use super::*;
+use crate::VERSION;
 use gpui_kit::assets::IconName as Glyph;
 
 const RELEASES: &str = "https://github.com/mijelsma/MQTT-Monitor/releases";
 const AUTHOR: &str = "Michel Jelsma";
-
-#[cfg(any(target_os = "macos", windows))]
-const VERSION: &str = crate::updates::VERSION;
-#[cfg(not(any(target_os = "macos", windows)))]
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn platform() -> String {
     let os = match std::env::consts::OS {

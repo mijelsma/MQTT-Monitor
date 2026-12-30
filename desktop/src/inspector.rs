@@ -36,6 +36,8 @@ use crate::workspace_view::empty;
 
 pub(crate) const PAYLOAD_FONT: &str = if cfg!(target_os = "ios") {
     "Fira Mono"
+} else if cfg!(target_os = "linux") {
+    "DejaVu Sans Mono"
 } else {
     "Menlo"
 };

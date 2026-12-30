@@ -86,6 +86,32 @@ jobs:
           path: dist/github-release
           if-no-files-found: error
 
+  linux:
+    needs: release-context
+    runs-on: ubuntu-24.04
+    env:
+      MQTT_RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+      MQTT_BUILD_NUMBER: ${{ needs.release-context.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxcb1-dev libx11-xcb-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libvulkan-dev libegl-dev \
+            dpkg-dev desktop-file-utils zip unzip
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: cargo +1.100.1 build --release --locked --manifest-path desktop/Cargo.toml
+      - name: Package Linux x64 and check both downloads
+        run: bash scripts/package-linux.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mqtt-monitor-linux
+          path: dist/github-release
+          if-no-files-found: error
+
   macos:
     needs: release-context
     runs-on: macos-15
@@ -160,7 +186,7 @@ jobs:
           rm -f "$RUNNER_TEMP/mqtt-monitor-developer-id.p12" "$RUNNER_TEMP/AuthKey.p8"
 
   verify-upgrade:
-    needs: [release-context, windows, macos]
+    needs: [release-context, windows, macos, linux]
     runs-on: ubuntu-24.04
     env:
       MQTT_RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
@@ -177,6 +203,12 @@ jobs:
           pattern: mqtt-monitor-*
           path: release-assets
           merge-multiple: true
+      - name: Check Linux downloads after artifact transfer
+        working-directory: release-assets
+        run: |
+          test -s "mqtt-monitor-$MQTT_RELEASE_VERSION-linux-amd64.deb"
+          test -s "mqtt-monitor-$MQTT_RELEASE_VERSION-linux.zip"
+          sha256sum --check "mqtt-monitor-$MQTT_RELEASE_VERSION-linux.sha256"
       - name: Test the actual v1.1.1 release selector and descriptor parser
         run: |
           python3 scripts/assemble_github_release.py --tag "v$MQTT_RELEASE_VERSION" --repository "$GITHUB_REPOSITORY" --assets release-assets

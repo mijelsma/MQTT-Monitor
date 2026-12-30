@@ -39,6 +39,11 @@ use gpui_kit::{
 use icons::DesktopAssets;
 use workspace::Workspace;
 
+const VERSION: &str = match option_env!("MQTT_RELEASE_VERSION") {
+    Some(version) => version,
+    None => "2.0.0-dev.0",
+};
+
 actions!(
     mqtt_monitor,
     [
@@ -113,6 +118,8 @@ fn configure_window(cx: &mut App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(920.0), px(660.0)), cx);
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        #[cfg(target_os = "linux")]
+        app_id: Some("com.micheljelsma.mqttmonitor".into()),
         titlebar: Some(if cfg!(target_os = "macos") {
             TitleBar::title_bar_options()
         } else {
