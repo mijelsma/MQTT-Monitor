@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::component::{
     Disableable, Icon, IconName, Sizable, WindowExt,
-    button::{Button, ButtonVariants},
+    button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
+    checkbox::Checkbox,
     collapsible::Collapsible,
     input::{Editor, Input},
     list::ListItem,
@@ -33,6 +34,14 @@ use crate::settings::SettingsSection;
 use crate::theme::Palette;
 use crate::workspace::{Page, Workspace};
 use crate::workspace_view::empty;
+
+#[derive(Clone)]
+struct RetainedTarget {
+    session: std::sync::Weak<mqtt_monitor::MonitorSession>,
+    id: u32,
+    sequence: u64,
+    topic: String,
+}
 
 pub(crate) const PAYLOAD_FONT: &str = if cfg!(target_os = "ios") {
     "Fira Mono"
@@ -560,78 +569,156 @@ impl Workspace {
                 .child(tr("Not retained"))
                 .into_any_element();
         }
-        let badge = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .pl_2()
-            .pr_2()
-            .h(px(23.))
+        let success = Hsla::from(theme.success);
+        let pin = theme.icon(Glyph::Pin, theme.success).size(px(12.));
+        let target = self
+            .monitor
+            .session
+            .as_ref()
+            .zip(self.monitor.selected)
+            .filter(|_| {
+                self.monitor.history_sequence.is_none()
+                    && self.monitor.connection() == ConnectionState::Connected
+                    && message.payload_size > 0
+            });
+        let Some((session, id)) = target else {
+            return div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .h(px(23.))
+                .rounded_full()
+                .bg(success.opacity(0.13))
+                .border_1()
+                .border_color(success.opacity(0.32))
+                .text_color(theme.success)
+                .text_size(px(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(pin)
+                .child("Retained")
+                .into_any_element();
+        };
+        let target = RetainedTarget {
+            session: std::sync::Arc::downgrade(session),
+            id,
+            sequence: message.sequence,
+            topic: message.topic.clone(),
+        };
+        let action = tr("Remove retained value from broker and topic tree");
+        Button::new("remove-retained")
+            .debug_selector(|| "mqtt-remove-retained".into())
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(success.opacity(0.65))
+                    .foreground(success)
+                    .hover(success.opacity(0.23))
+                    .active(success.opacity(0.33)),
+            )
+            .with_size(px(23.))
             .rounded_full()
-            .bg(Hsla::from(theme.success).opacity(0.13))
             .border_1()
-            .border_color(Hsla::from(theme.success).opacity(0.32))
-            .text_color(theme.success)
+            .border_color(success.opacity(0.32))
+            .px_2()
+            .gap_1()
             .text_size(px(11.5))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(theme.icon(Glyph::Pin, theme.success).size(px(12.)))
-            .child("Retained");
-        let (Some(session), Some(id)) = (&self.monitor.session, self.monitor.selected) else {
-            return badge.into_any_element();
-        };
-        if self.monitor.history_sequence.is_some()
-            || self.monitor.connection() != mqtt_monitor::ConnectionState::Connected
-            || message.payload_size == 0
-        {
-            return badge.into_any_element();
-        }
-        let session = std::sync::Arc::downgrade(session);
-        let seq = message.sequence;
-        let topic = message.topic.clone();
-        badge
-            .pr(px(2.))
-            .child(
-                Button::new("remove-retained")
-                    .debug_selector(|| "mqtt-remove-retained".into())
-                    .ghost()
-                    .with_size(px(19.))
-                    .rounded_full()
-                    .icon(IconName::Close)
-                    .text_color(theme.success)
-                    .tooltip(tr("Remove retained value from broker and topic tree"))
-                    .accessibility_label(tr("Remove retained value from broker and topic tree"))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        let result = if let Some(active) = &view.monitor.session
-                            && session.ptr_eq(&std::sync::Arc::downgrade(active))
-                            && view.monitor.selected == Some(id)
-                            && view.monitor.history_sequence.is_none()
-                        {
-                            active.clear_retained_if_current(topic.clone(), id, seq)
-                        } else {
-                            Ok(false)
-                        };
-                        match result {
-                            Ok(true) => {
-                                view.reset_message_history();
-                                view.monitor.select(None);
-                                view.monitor.restart_outline();
-                                view.tree_cursor = None;
-                                view.compact_inspector = false;
-                                view.tree_focus.focus(window, cx);
-                                view.sync_open_topic();
-                                cx.notify();
-                            }
-                            Ok(false) => view.report(
-                                tr("The connection or message changed. Nothing was cleared.")
-                                    .into(),
-                                true,
-                                cx,
-                            ),
-                            Err(e) => view.report(e.to_string(), true, cx),
-                        }
-                    })),
-            )
+            .child(pin)
+            .child("Retained")
+            .tooltip(action)
+            .accessibility_label(action)
+            .on_click(cx.listener(move |view, _, window, cx| {
+                if view.preferences.confirm_clear_retained {
+                    view.confirm_retained_removal(target.clone(), window, cx);
+                } else {
+                    view.remove_retained(&target, false, window, cx);
+                }
+            }))
             .into_any_element()
+    }
+
+    fn confirm_retained_removal(
+        &self,
+        target: RetainedTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = cx.weak_entity();
+        let broker = self.preferences.broker().name.clone();
+        let skip = std::rc::Rc::new(std::cell::Cell::new(false));
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let target = target.clone();
+            let checked = skip.clone();
+            let remember = skip.clone();
+            dialog
+                .confirm()
+                .title(tr("Delete retained message?"))
+                .description(tr("This clears the stored value on the broker. Subscribers receive an empty message."))
+                .child(div().flex().flex_col().gap_1()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(broker.clone()))
+                    .child(div().font_family(PAYLOAD_FONT).text_size(px(12.)).child(target.topic.clone())))
+                .child(div().debug_selector(|| "mqtt-skip-retained-confirmation".into()).child(
+                    Checkbox::new("skip-retained-confirmation")
+                        .label(tr("Don’t ask again"))
+                        .checked(skip.get())
+                        .on_change(move |value, window, _| {
+                            checked.set(*value);
+                            window.refresh();
+                        })
+                ))
+                .ok_text(tr("Delete"))
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(tr("Cancel"))
+                .on_ok(move |_, window, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        view.remove_retained(&target, remember.get(), window, cx);
+                    });
+                    true
+                })
+        });
+    }
+
+    fn remove_retained(
+        &mut self,
+        target: &RetainedTarget,
+        remember: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let result = if let Some(active) = &self.monitor.session
+            && target.session.ptr_eq(&std::sync::Arc::downgrade(active))
+            && self.monitor.selected == Some(target.id)
+            && self.monitor.history_sequence.is_none()
+        {
+            active.clear_retained_if_current(target.topic.clone(), target.id, target.sequence)
+        } else {
+            Ok(false)
+        };
+        match result {
+            Ok(true) => {
+                self.traffic.topic_cleared(&target.topic);
+                self.clear_dashboard_topic(&target.topic);
+                self.reset_message_history();
+                self.monitor.select(None);
+                self.monitor.restart_outline();
+                self.tree_cursor = None;
+                self.compact_inspector = false;
+                self.tree_focus.focus(window, cx);
+                self.sync_open_topic();
+                if remember {
+                    self.preferences.confirm_clear_retained = false;
+                    self.save(cx);
+                }
+                cx.notify();
+            }
+            Ok(false) => self.report(
+                tr("The connection or message changed. Nothing was cleared.").into(),
+                true,
+                cx,
+            ),
+            Err(e) => self.report(e.to_string(), true, cx),
+        }
     }
 
     fn json_preview(&self, json: &crate::monitor::JsonPreview, theme: Palette) -> AnyElement {

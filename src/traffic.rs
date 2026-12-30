@@ -453,7 +453,8 @@ impl TrafficRead {
                 let count = u64::from(sample.count());
                 sequence += count;
                 let time = block.start + sample.delta();
-                let Some(row) = rows.get_mut(index[sample.id()]) else {
+                // The sample ring may still contain IDs above the last visible topic.
+                let Some(row) = index.get(sample.id()).and_then(|&i| rows.get_mut(i)) else {
                     truncated |=
                         sample.id() == 0 && (self.retained_from..=self.end).contains(&time);
                     continue;
@@ -512,7 +513,7 @@ impl TrafficRead {
             for block in &self.blocks {
                 for &sample in block.events.iter() {
                     let time = block.start + sample.delta();
-                    if index[sample.id()] != usize::MAX
+                    if index.get(sample.id()).is_some_and(|&i| i != usize::MAX)
                         && time >= self.retained_from
                         && time <= self.end
                         && query.includes(sample)
@@ -620,6 +621,48 @@ mod tests {
             .map(|(i, p)| ((i + 1) as u32, Arc::from(p), NOW - 30_000))
             .collect();
         history.read_at(query, paths, NOW).analyze(query)
+    }
+
+    #[test]
+    fn cleared_topics_leave_live_and_paused_traffic_even_with_filters() {
+        let mut store = TopicStore::default();
+        for path in ["a/b", "a"] {
+            store.ingest(path, Bytes::from_static(b"42"), AtLeastOnce, true);
+        }
+        let mut q = TrafficQuery {
+            window_secs: 60,
+            selected: Some("a".into()),
+            ..Default::default()
+        };
+        let before = store.traffic_read(&q).analyze(&q);
+        assert_eq!(before.total.messages, 2);
+        store.hide_cleared_topic("a");
+        store.ingest("a", Bytes::new(), AtMostOnce, false);
+        assert!(store.chart_samples("a", 0).is_empty());
+        assert_eq!(store.chart_samples("a/b", 0).len(), 1);
+        for end in [None, Some(before.end_ms)] {
+            q.end_ms = end;
+            for top in [0, 10] {
+                q.top = top;
+                let visible = store.traffic_read(&q).analyze(&q);
+                assert_eq!(visible.rows.len(), 1);
+                assert_eq!(visible.rows[0].path.as_ref(), "a/b");
+                assert_eq!((visible.total.messages, visible.total.bytes), (1, 2));
+                assert_eq!(visible.series.iter().map(|p| p.rate).sum::<f64>(), 1.);
+                assert_eq!(
+                    visible.selected_series.iter().map(|p| p.rate).sum::<f64>(),
+                    1.
+                );
+            }
+        }
+        store.hide_cleared_topic("a/b");
+        let empty = store.traffic_read(&q).analyze(&q);
+        assert!(empty.rows.is_empty());
+        assert_eq!(empty.total.messages, 0);
+        assert!(empty.series.iter().all(|p| p.rate == 0.));
+        store.ingest("a", Bytes::from_static(b"43"), AtMostOnce, false);
+        q.end_ms = None;
+        assert_eq!(store.traffic_read(&q).analyze(&q).total.topics, 1);
     }
 
     #[test]

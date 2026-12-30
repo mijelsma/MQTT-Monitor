@@ -4,7 +4,7 @@
 
 In **Message**, hover over a level in the topic path to highlight it. Click once to copy just that level. For example, clicking `gateway` in `studio/gateway/logs` copies `gateway` without the slashes. To copy a custom selection, drag across the text and press **Cmd+C** or **Ctrl+C**. The copy button copies the entire topic.
 
-Click **Retained ×** to publish an empty retained message to the exact topic immediately. Once the request is queued, the topic disappears from the tree until it receives a new nonempty message. Any subtopics stay visible. Local history is preserved. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.
+Click anywhere on **Retained** and confirm with **Delete** to publish an empty retained message to that topic. Select **Don’t ask again** to skip confirmation next time. You can change this anytime under **Settings → Inspector → Retained messages**. Once the request is queued, the topic disappears from the tree until it receives a new nonempty message. Traffic excludes the cleared topic, and Dashboard hides its graphs until new data arrives. Subtopics, graph settings and local history are preserved. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.
 
 **Bytes** shows the buffered payload with hexadecimal offsets and an ASCII column. Narrow panes show eight bytes per row instead of sixteen.
 

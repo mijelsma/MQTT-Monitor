@@ -1448,6 +1448,135 @@ mod kit_tests {
     }
 
     #[gpui_kit::test]
+    #[ignore = "requires Mosquitto on 127.0.0.1:1884"]
+    fn retained_label_confirm_cancel_and_skip(cx: &mut TestAppContext) {
+        use gpui_kit::{VisualTestContext, point, px, size};
+        use mqtt_monitor::{BrokerProfile, MonitorSession, Protocol, QoS};
+        let prefix = format!("retained-ui-{}", std::process::id());
+        let topics = [format!("{prefix}/one"), format!("{prefix}/two")];
+        let wait = |ready: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !ready() {
+                assert!(start.elapsed() < Duration::from_secs(5), "broker timeout");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let connect = || {
+            let session = MonitorSession::connect(BrokerProfile {
+                host: "127.0.0.1".into(),
+                port: 1884,
+                protocol: Protocol::Mqtt5,
+                filter: format!("{prefix}/#"),
+                qos: QoS::AtLeastOnce,
+            })
+            .unwrap();
+            wait(&|| session.connection_state() == ConnectionState::Connected);
+            session
+        };
+        let publisher = connect();
+        for path in &topics {
+            publisher
+                .publish(path.clone(), b"42".to_vec(), QoS::AtLeastOnce, true)
+                .unwrap();
+            wait(&|| publisher.traffic_topic_chain(path).is_some());
+        }
+        let session = connect();
+        wait(&|| {
+            topics
+                .iter()
+                .all(|p| session.traffic_topic_chain(p).is_some())
+        });
+        let select = |v: &mut Workspace, index: usize| {
+            let id = *session
+                .traffic_topic_chain(&topics[index])
+                .unwrap()
+                .last()
+                .unwrap();
+            v.monitor.select(Some(id));
+            let read = v.monitor.request(false, 0..15, 5).unwrap().fetch();
+            v.monitor.apply(read);
+        };
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let preferences = Preferences {
+                    startup_connection: crate::preferences::StartupConnection::Disconnected,
+                    animations: false,
+                    default_panels: [true, true, false, false],
+                    ..Default::default()
+                };
+                let mut v = Workspace::from_preferences(window, cx, None, preferences, None);
+                v.monitor.session = Some(session.clone());
+                for path in &topics {
+                    v.store_chart(
+                        ChartSource {
+                            topic: path.clone(),
+                            title: path.clone(),
+                            ..Default::default()
+                        },
+                        None,
+                    );
+                }
+                select(&mut v, 0);
+                v
+            });
+            workspace = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        let workspace = workspace.unwrap();
+        cx.simulate_resize(size(px(1350.), px(900.)));
+        let draw = |cx: &mut VisualTestContext| cx.update(|window, cx| window.draw(cx).clear(cx));
+        let click_label = |cx: &mut VisualTestContext| {
+            draw(cx);
+            let label = cx.debug_bounds("mqtt-remove-retained").unwrap();
+            assert!(label.size.width > px(60.));
+            cx.simulate_click(label.center(), Default::default());
+            draw(cx);
+        };
+        for key in ["escape", "enter"] {
+            click_label(cx);
+            assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+            let check = cx.debug_bounds("mqtt-skip-retained-confirmation").unwrap();
+            cx.simulate_click(
+                point(check.left() + px(8.), check.center().y),
+                Default::default(),
+            );
+            draw(cx);
+            cx.simulate_keystrokes(key);
+            assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+            assert_eq!(
+                workspace.read_with(cx, |v, _| v.preferences.confirm_clear_retained),
+                key == "escape"
+            );
+            assert_eq!(
+                session.traffic_topic_chain(&topics[0]).is_some(),
+                key == "escape"
+            );
+            cx.background_executor
+                .advance_clock(Duration::from_millis(300));
+        }
+        workspace.update(cx, |v, cx| {
+            v.page = Page::Dashboard;
+            cx.notify();
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("mqtt-dashboard-chart-0").is_none());
+        assert!(cx.debug_bounds("mqtt-dashboard-chart-1").is_some());
+        workspace.update(cx, |v, cx| {
+            assert_eq!(v.charts().len(), 2);
+            v.page = Page::Monitor;
+            select(v, 1);
+            cx.notify();
+        });
+        click_label(cx);
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(session.traffic_topic_chain(&topics[1]).is_none());
+        session.disconnect();
+        publisher.disconnect();
+    }
+
+    #[gpui_kit::test]
     fn kit_rows_select_topics_and_history(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let mut workspace = None;

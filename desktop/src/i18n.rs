@@ -335,6 +335,10 @@ pub fn tr(english: &'static str) -> &'static str {
         "New subscription" => "Nieuw abonnement",
         "Newer message" => "Nieuwer bericht",
         "No graphs yet" => "Nog geen grafieken",
+        "No active graphs" => "Geen actieve grafieken",
+        "Graphs for cleared topics reappear when new data arrives." => {
+            "Grafieken van gewiste topics verschijnen weer zodra er nieuwe gegevens zijn."
+        }
         "No group" => "Geen groep",
         "No history yet" => "Nog geen historie",
         "No matches" => "Geen resultaten",
@@ -584,6 +588,16 @@ pub fn tr(english: &'static str) -> &'static str {
         "Click a level to copy it. Drag to select text." => {
             "Klik op een niveau om het te kopiëren. Sleep om tekst te selecteren."
         }
+        "Retained messages" => "Bewaarde berichten",
+        "Confirm before deleting" => "Verwijderen bevestigen",
+        "Ask before the Retained button clears a stored message from the broker." => {
+            "Vraag om bevestiging als je met de knop Retained een bericht van de broker wist."
+        }
+        "Delete retained message?" => "Bewaard bericht verwijderen?",
+        "This clears the stored value on the broker. Subscribers receive an empty message." => {
+            "Je wist de bewaarde waarde op de broker. Abonnees ontvangen een leeg bericht."
+        }
+        "Don’t ask again" => "Niet meer vragen",
         "Remove retained value from broker and topic tree" => {
             "Bewaarde waarde van de broker en uit de topicboom verwijderen"
         }

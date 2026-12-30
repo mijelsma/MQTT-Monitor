@@ -235,6 +235,15 @@ impl MonitorSession {
         read.analyze(query)
     }
 
+    /// Check only the supplied paths under one lock, without scanning the topic tree.
+    pub fn cleared_topics<'a>(
+        &self,
+        paths: impl Iterator<Item = &'a str>,
+    ) -> std::collections::HashSet<&'a str> {
+        let state = self.state.lock().expect("session state lock");
+        paths.filter(|path| state.topics.is_cleared(path)).collect()
+    }
+
     pub fn set_traffic_retention(&self, seconds: u32) {
         self.state
             .lock()

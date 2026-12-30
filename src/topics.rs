@@ -481,7 +481,9 @@ impl TopicStore {
     pub(crate) fn traffic_read(&self, query: &crate::TrafficQuery) -> crate::traffic::TrafficRead {
         let mut paths = Vec::with_capacity(self.topics.len());
         for (id, node) in self.nodes.iter().enumerate() {
-            if let Some(path) = &node.topic {
+            if !node.cleared
+                && let Some(path) = &node.topic
+            {
                 paths.push((id as NodeId, path.clone(), node.first_ms));
             }
         }
@@ -546,6 +548,12 @@ impl TopicStore {
                     .current()
                     .is_some_and(|m| m.sequence == sequence && m.retained && m.payload_size > 0)
         })
+    }
+
+    pub(crate) fn is_cleared(&self, topic: &str) -> bool {
+        self.topics
+            .get(topic)
+            .is_some_and(|id| self.nodes[*id as usize].cleared)
     }
 
     pub(crate) fn hide_cleared_topic(&mut self, topic: &str) {
@@ -840,6 +848,9 @@ impl TopicStore {
         let Some(id) = self.topics.get(topic) else {
             return Vec::new();
         };
+        if self.nodes[*id as usize].cleared {
+            return Vec::new();
+        }
         let mut samples: Vec<_> = self
             .recent_messages(*id)
             .take_while(|message| message.sequence > after)

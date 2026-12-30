@@ -215,13 +215,35 @@ pub fn numeric_fields(value: Option<&Value>) -> Vec<NumericField> {
 }
 
 impl Workspace {
+    pub(crate) fn clear_dashboard_topic(&mut self, topic: &str) {
+        if let Some(charts) = self.preferences.charts.get(&self.preferences.broker().name) {
+            for (index, chart) in charts.iter().enumerate() {
+                if chart.topic == topic {
+                    self.dashboard.source_changed(index);
+                }
+            }
+        }
+    }
+
     pub fn dashboard_view(
         &self,
         theme: Palette,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let charts = self.charts();
+        let sources = self.charts();
+        let hidden = self
+            .monitor
+            .session
+            .as_ref()
+            .map(|session| session.cleared_topics(sources.iter().map(|s| s.topic.as_str())))
+            .unwrap_or_default();
+        // Keep the saved indices for editing and for looking up each live series.
+        let charts: Vec<_> = sources
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !hidden.contains(s.topic.as_str()))
+            .collect();
         let columns = ((window.viewport_size().width.as_f32() - 16.0) / 252.0)
             .floor()
             .clamp(1.0, 4.0) as usize;
@@ -355,8 +377,9 @@ impl Workspace {
                     .child(empty(
                         theme,
                         IconName::ChartPie,
-                        tr("No graphs yet"),
-                        tr("Pin a numeric value from the topic viewer to start tracking it here."),
+                        if sources.is_empty() {tr("No graphs yet")} else {tr("No active graphs")},
+                        if sources.is_empty() {tr("Pin a numeric value from the topic viewer to start tracking it here.")}
+                        else {tr("Graphs for cleared topics reappear when new data arrives.")},
                     ))
                     .child(self.add_chart_button("dashboard-empty-add", cx))
                     .into_any_element()
@@ -367,13 +390,12 @@ impl Workspace {
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(div().p_2().flex().flex_col().gap_2().children(
-                        charts.chunks(columns).enumerate().map(|(row, sources)| {
+                        charts.chunks(columns).map(|sources| {
                             div()
                                 .w_full()
                                 .flex()
                                 .gap_2()
-                                .children(sources.iter().enumerate().map(|(column, source)| {
-                                    let index = row * columns + column;
+                                .children(sources.iter().map(|&(index, source)| {
                                     self.dashboard_card(theme, source, index, extent, cx)
                                 }))
                                 .children(

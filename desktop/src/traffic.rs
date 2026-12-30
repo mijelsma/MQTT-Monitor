@@ -230,6 +230,28 @@ impl Traffic {
         self.session = Default::default();
     }
 
+    pub(crate) fn topic_cleared(&mut self, path: &str) {
+        // A paused view also needs a fresh snapshot at its original endpoint.
+        self.last = None;
+        self.data = Default::default();
+        self.tree = Default::default();
+        self.detail = None;
+        let session = self.session.upgrade();
+        let gone = |branch: &String| {
+            under(path, branch)
+                && session
+                    .as_ref()
+                    .is_none_or(|s| s.traffic_topic_chain(branch).is_none())
+        };
+        if self.selected.as_ref().is_some_and(gone) {
+            self.selected = None;
+        }
+        if self.focus.as_ref().is_some_and(gone) {
+            self.focus = None;
+            self.flow = Default::default();
+        }
+    }
+
     fn key(&self, p: TrafficSettings, broker: &str, cx: &App) -> RequestKey {
         let value = |i: usize| self.inputs[i].read(cx).value().to_string();
         let query = TrafficQuery {
@@ -291,6 +313,7 @@ impl Workspace {
 
     pub(crate) fn traffic_apply(&mut self, result: ResultSet, cx: &App) -> bool {
         if self.page != Page::Traffic
+            || self.traffic.last.is_none()
             || !self
                 .monitor
                 .session

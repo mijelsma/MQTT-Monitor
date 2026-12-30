@@ -469,6 +469,7 @@ pub struct Preferences {
     // Keep the former History and Shortcuts slots for compatibility with saved layouts.
     pub default_panels: [bool; 4],
     pub last_panels: Option<[bool; 4]>,
+    pub confirm_clear_retained: bool,
     pub json_line_numbers: bool,
     pub json_inline_array_max_items: usize,
     pub json_minified: bool,
@@ -518,6 +519,7 @@ impl Default for Preferences {
             open_topic_history: Self::DEFAULT_OPEN_TOPIC_HISTORY,
             default_panels: [true, false, false, false],
             last_panels: None,
+            confirm_clear_retained: true,
             json_line_numbers: true,
             json_inline_array_max_items: 1,
             json_minified: false,
@@ -844,6 +846,7 @@ mod tests {
         assert_eq!(settings.topic_pulse.millis(), 500);
         assert!(settings.highlight_selection);
         assert!(settings.show_rate_graph);
+        assert!(settings.confirm_clear_retained);
         assert!(settings.json_line_numbers);
         assert_eq!(settings.json_inline_array_max_items, 1);
         assert!(!settings.json_minified);
@@ -921,6 +924,7 @@ mod tests {
         settings.theme_preset = ThemePreset::Forest;
         settings.topic_pulse = TopicPulse::Extended;
         settings.last_panels = Some([true, true, false, false]);
+        settings.confirm_clear_retained = false;
         settings.json_line_numbers = false;
         settings.json_inline_array_max_items = 6;
         settings.json_minified = true;
@@ -940,6 +944,7 @@ mod tests {
         assert!(reopened.theme_preset == ThemePreset::Forest);
         assert_eq!(reopened.topic_pulse.millis(), 1000);
         assert_eq!(reopened.last_panels, Some([true, true, false, false]));
+        assert!(!reopened.confirm_clear_retained);
         assert!(!reopened.json_line_numbers);
         assert_eq!(reopened.json_inline_array_max_items, 6);
         assert!(reopened.json_minified);

@@ -134,7 +134,7 @@ impl SettingsSection {
                 "rijhoogte pulsduur activiteit selectie topicboom density compact comfortable layout payload previews badges counts activity pulse duration selection"
             }
             Self::Inspector => {
-                "bericht historie opmaak regels afbreken standaard regelnummers panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json inline arrays max items per array limit line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
+                "retained behouden bewaard bewaarde verwijderen wissen bevestigen bevestiging vragen confirm clear delete remove bericht historie opmaak regels afbreken standaard regelnummers panel startup layout restore detail history terminal logs scrollback publish shortcuts payload bytes text json inline arrays max items per array limit line numbers wrap lines default format original pretty prettify minify minified compact expand collapse"
             }
             Self::Advanced => {
                 "opslag geheugen instellingen instellingenbestand importeren exporteren reservekopie memory storage history buffer advanced runtime diagnostics settings import export backup json"
@@ -1334,6 +1334,16 @@ impl Workspace {
                         card.child(self.open_history.render("history", tr("Messages for the selected topic"), theme))
                     }),
             )
+            .child(section_title(theme, tr("Retained messages")))
+            .child(theme.surface().child(Self::toggle(
+                theme,
+                "confirm-clear-retained",
+                tr("Confirm before deleting"),
+                tr("Ask before the Retained button clears a stored message from the broker."),
+                self.preferences.confirm_clear_retained,
+                |prefs, checked| prefs.confirm_clear_retained = checked,
+                cx,
+            )))
             .child(section_title(theme, tr("Panels at startup")))
             .child(
                 theme
@@ -2787,6 +2797,8 @@ mod tests {
         assert!(SettingsSection::Inspector.matches("terminal wrap lines"));
         assert!(SettingsSection::Inspector.matches("default json format"));
         assert!(SettingsSection::Inspector.matches("minify json"));
+        assert!(SettingsSection::Inspector.matches("confirm retained"));
+        assert!(SettingsSection::Inspector.matches("verwijderen bevestigen"));
         assert!(SettingsSection::Shortcuts.matches("publish qos"));
         assert!(SettingsSection::Brokers.matches("mqtt port"));
         assert!(SettingsSection::Advanced.matches("export settings"));
