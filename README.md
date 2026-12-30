@@ -14,11 +14,21 @@ Connect to your brokers, follow messages as they arrive, inspect payloads and hi
 - Browse and search a live topic tree, inspect JSON and other payloads, and keep configurable message history per subscription.
 - Publish messages, save shortcuts, use variables, and chart numeric values.
 - Choose light or dark mode, theme colors, panel layout, and connection behavior at startup.
-- Import broker profiles, charts, global shortcuts, and variables from the earlier Flutter app on macOS.
+- Import Flutter broker profiles, charts, shortcuts and variables on macOS and Windows.
+
+## Settings and desktop updates
+
+**Settings → Monitoring** controls the rate interval and the QoS and history defaults for new subscriptions. Saved filters keep their current values.
+
+On the first launch of a packaged v2 release, MQTT Monitor imports compatible settings from Flutter if the new settings file is missing. **Settings → Advanced → Storage** shows its location. On macOS this is `~/Library/Application Support/MQTT Monitor/settings.json`. On Windows it is `%APPDATA%\MQTT Monitor\settings.json`. Local development builds have separate settings. Broker passwords are referenced through the operating system. A settings file can still contain private topics, variables and saved messages.
+
+Signed desktop builds check GitHub Releases at startup. Use **Settings → About → Software updates** to check manually, opt into beta releases, download a verified update and restart. The monitor toolbar shows an update button when a newer build is available. iPad builds use Apple distribution. See [release and upgrade checks](scripts/RELEASING.md).
 
 ## Inspect and compare messages
 
-In **Message**, click a topic level to copy it, or drag over part of the topic path to select it and copy it with Cmd+C or Ctrl+C. The copy button still copies the entire topic. Use **Retained ×** on a current retained message to clear the broker’s stored value after confirmation. This sends an empty retained message to the exact topic. It leaves local history intact. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.\n\n**Bytes** shows the buffered payload with hexadecimal offsets and an ASCII column. Narrow panes show eight bytes per row instead of sixteen.
+In **Message**, click a topic level to copy it, or drag over part of the topic path to select it and copy it with Cmd+C or Ctrl+C. The copy button still copies the entire topic. Use **Retained ×** on a current retained message to clear the broker’s stored value after confirmation. This sends an empty retained message to the exact topic. It leaves local history intact. The badge reflects the received MQTT flag, which brokers may omit for live deliveries.
+
+**Bytes** shows the buffered payload with hexadecimal offsets and an ASCII column. Narrow panes show eight bytes per row instead of sixteen.
 
 For a complete JSON preview in **Message** or **History → Payload**, use **Minify** to collapse it to one line and **Prettify** to restore indentation. Both views use **Settings → Inspector → Payload reader → Prettify JSON** when you select a topic. The toolbar changes the format for the current topic only. Copy still uses the original payload.
 

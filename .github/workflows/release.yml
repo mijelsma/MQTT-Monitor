@@ -1,0 +1,196 @@
+name: Desktop release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MQTT_UPDATE_PUBLIC_KEY: ${{ vars.MQTT_UPDATE_PUBLIC_KEY }}
+
+jobs:
+  release-context:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = mijelsma/MQTT-Monitor
+          version="$(python3 scripts/desktop_release_contract.py --tag "$GITHUB_REF_NAME" --print version)"
+          [[ "$version" =~ ^[2-9][0-9]*\. || "$version" =~ ^[1-9][0-9]+\. ]]
+          [[ "$MQTT_UPDATE_PUBLIC_KEY" =~ ^[a-f0-9]{64}$ ]]
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - run: python3 -m unittest discover -s scripts
+
+  windows:
+    needs: release-context
+    runs-on: windows-2022
+    env:
+      MQTT_RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+      MQTT_BUILD_NUMBER: ${{ needs.release-context.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: cargo +1.100.1 test --locked --manifest-path desktop/Cargo.toml windows_migration_preserves_the_original_store
+      - run: cargo +1.100.1 test --locked --manifest-path desktop/Cargo.toml updates::tests
+      - run: cargo +1.100.1 build --release --locked --manifest-path desktop/Cargo.toml
+      - name: Locate Windows installer dependencies
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            throw "Inno Setup compiler was not found at $compiler"
+          }
+          $redistRoot = "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC"
+          $redist = Get-ChildItem -Path $redistRoot -Filter vc_redist.x64.exe -Recurse -File |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if ($null -eq $redist) {
+            throw "Microsoft Visual C++ x64 Redistributable was not found below $redistRoot"
+          }
+          "INNO_COMPILER=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "VC_REDIST_X64=$($redist.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Build the v1-compatible Inno installer
+        shell: pwsh
+        run: |
+          $env:MQTT_MONITOR_PROJECT_ROOT = $env:GITHUB_WORKSPACE
+          $env:MQTT_MONITOR_RELEASE_VERSION = $env:MQTT_RELEASE_VERSION
+          $env:MQTT_MONITOR_INSTALLER_FILE_VERSION = $env:MQTT_RELEASE_VERSION.Split('-')[0] + ".0"
+          & $env:INNO_COMPILER "windows\installer\mqtt_monitor.iss"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/release.py windows "windows\installer\MQTT-Monitor-Setup.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mqtt-monitor-windows
+          path: dist/github-release
+          if-no-files-found: error
+
+  macos:
+    needs: release-context
+    runs-on: macos-15
+    env:
+      MQTT_RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+      MQTT_BUILD_NUMBER: ${{ needs.release-context.outputs.build }}
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      MACOS_DEVELOPER_ID_APPLICATION: 'Developer ID Application: Michel Jelsma (T589Z25JDU)'
+      MACOS_NOTARY_PROFILE: mqtt-monitor-notary
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build universal application
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          xcrun --find metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          for arch in aarch64 x86_64; do
+            cargo +1.100.1 build --manifest-path desktop/Cargo.toml --release --locked --target "$arch-apple-darwin"
+          done
+      - name: Install signing and notarization credentials
+        env:
+        MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
+        MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
+        MACOS_NOTARY_API_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_API_KEY_P8_BASE64 }}
+        MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+        MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          certificate_path="$RUNNER_TEMP/mqtt-monitor-developer-id.p12"
+          notary_key_path="$RUNNER_TEMP/AuthKey.p8"
+          keychain_path="$RUNNER_TEMP/mqtt-monitor-signing.keychain-db"
+          keychain_password="$(uuidgen)"
+
+          echo "MACOS_KEYCHAIN=$keychain_path" >> "$GITHUB_ENV"
+
+          printf '%s' "$MACOS_DEVELOPER_ID_P12_BASE64" | base64 -D > "$certificate_path"
+          printf '%s' "$MACOS_NOTARY_API_KEY_P8_BASE64" | base64 -D > "$notary_key_path"
+          chmod 600 "$certificate_path" "$notary_key_path"
+
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$certificate_path" -k "$keychain_path" \
+            -P "$MACOS_DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$keychain_password" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+          security default-keychain -d user -s "$keychain_path"
+          security find-identity -v -p codesigning "$keychain_path"
+
+          xcrun notarytool store-credentials "$MACOS_NOTARY_PROFILE" \
+            --key "$notary_key_path" \
+            --key-id "$MACOS_NOTARY_KEY_ID" \
+            --issuer "$MACOS_NOTARY_ISSUER_ID" \
+            --keychain "$keychain_path"
+      - name: Build macOS release assets
+        run: bash scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mqtt-monitor-macos
+          path: dist/github-release
+          if-no-files-found: error
+      - name: Remove temporary macOS credentials
+        if: always()
+        shell: bash
+        run: |
+          security delete-keychain "$MACOS_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/mqtt-monitor-developer-id.p12" "$RUNNER_TEMP/AuthKey.p8"
+
+  github-release:
+    needs: [windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mqtt-monitor-*
+          path: release-assets
+          merge-multiple: true
+      - name: Assemble and validate update manifest
+        run: >-
+          python3 scripts/assemble_github_release.py
+          --tag "$GITHUB_REF_NAME"
+          --repository "$GITHUB_REPOSITORY"
+          --assets release-assets
+      - name: Sign release descriptors
+        env:
+          MQTT_UPDATE_PRIVATE_KEY: ${{ secrets.MQTT_UPDATE_PRIVATE_KEY }}
+        run: python3 scripts/release.py sign release-assets
+      - name: Create a draft for the upgrade smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' files < <(find release-assets -maxdepth 1 -type f -print0)
+          if (( ${#files[@]} == 0 )); then
+            echo 'No release artifacts were produced.' >&2
+            exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; published releases are immutable." >&2
+            exit 1
+          fi
+          flags=(--draft --generate-notes --verify-tag)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" "${flags[@]}"
