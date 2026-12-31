@@ -320,7 +320,7 @@ impl Workspace {
                             div()
                                 .max_w(px(112.))
                                 .truncate()
-                                .child(if part.is_empty() { "∅" } else { part }.to_owned()),
+                                .child(crate::topic_tree::level_label(part).to_owned()),
                         )
                         .on_click(cx.listener(move |v, _, _, cx| {
                             v.traffic_focus(Some(target.clone()), cx)

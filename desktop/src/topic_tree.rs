@@ -224,7 +224,11 @@ impl Workspace {
             .and_then(|live| live.preview.as_deref());
         let row = ListItem::new(("topic-row", id as usize))
             .debug_selector(|| format!("mqtt-topic-row-{id}"))
-            .accessibility_label(entry.label.clone())
+            .accessibility_label(if entry.label.is_empty() {
+                tr("Empty topic level").into()
+            } else {
+                entry.label.clone()
+            })
             .selected(selected && self.preferences.highlight_selection)
             .w_full()
             .h(item_height)
@@ -279,12 +283,18 @@ impl Workspace {
                             .line_clamp(1)
                             .text_ellipsis()
                             .text_size(px(13.0))
-                            .font_weight(if selected || entry.has_children {
+                            .font_weight(if entry.label.is_empty() {
+                                FontWeight::NORMAL
+                            } else if selected || entry.has_children {
                                 FontWeight::SEMIBOLD
                             } else {
                                 FontWeight::MEDIUM
                             })
-                            .text_color(theme.primary)
+                            .text_color(if entry.label.is_empty() {
+                                theme.muted
+                            } else {
+                                theme.primary
+                            })
                             .child(row_text(entry, preview, selected, theme)),
                     )
                     .when_some(
@@ -413,17 +423,17 @@ fn branch_angle(window: &mut Window, id: u32, target: f32, now: Instant) -> (f32
     })
 }
 
+pub(crate) fn level_label(level: &str) -> &str {
+    if level.is_empty() { "/" } else { level }
+}
+
 fn row_text(
     entry: &TopicOutlineRow,
     preview: Option<&str>,
     selected: bool,
     theme: Palette,
 ) -> StyledText {
-    let label = if entry.label.is_empty() {
-        "(empty level)"
-    } else {
-        &entry.label
-    };
+    let label = level_label(&entry.label);
     let Some(preview) = preview else {
         return StyledText::new(label.to_owned());
     };

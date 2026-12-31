@@ -208,6 +208,7 @@ pub fn tr(english: &'static str) -> &'static str {
         "Edit variable" => "Variabele bewerken",
         "Emerald" => "Smaragd",
         "Empty payload" => "Leeg bericht",
+        "Empty topic level" => "Leeg topicniveau",
         "Enable message history in the subscription settings." => {
             "Schakel de historie in bij de instellingen van het abonnement."
         }

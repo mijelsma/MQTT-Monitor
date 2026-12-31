@@ -274,11 +274,7 @@ impl Workspace {
                                 .py_1()
                                 .gap_1()
                                 .child(div().flex_1().truncate().text_color(theme.accent).child(
-                                    if segment.is_empty() {
-                                        "∅".to_string()
-                                    } else {
-                                        segment.clone()
-                                    },
+                                    crate::topic_tree::level_label(segment).to_owned(),
                                 ))
                                 .child(n.to_string())
                                 .on_click(cx.listener(move |v, _, _, cx| {

@@ -38,7 +38,9 @@ pub(super) fn project(
     let root = Branch {
         path: focus.unwrap_or_default().into(),
         label: focus
-            .map_or(broker, |v| v.rsplit('/').next().unwrap_or(v))
+            .map_or(broker, |v| {
+                crate::topic_tree::level_label(v.rsplit('/').next().unwrap_or(v))
+            })
             .into(),
         stats: data.total,
         id: focus.and_then(|path| {
@@ -111,11 +113,7 @@ pub(super) fn project(
             };
             nodes.push(Branch {
                 path,
-                label: if part.is_empty() {
-                    "∅".into()
-                } else {
-                    part.into()
-                },
+                label: crate::topic_tree::level_label(part).into(),
                 stats: group.stats,
                 id: group.id,
                 ..Default::default()
@@ -168,6 +166,10 @@ mod tests {
     fn tree_preserves_empty_levels_exact_topics_and_prefix_boundaries() {
         let data = sample();
         let tree = project(&data, "B", None, 6, 50, 12);
+        assert!(tree.iter().any(|b| b.path == "a/" && b.label == "/"));
+        let focused = project(&data, "B", Some("a/"), 6, 50, 12);
+        assert_eq!(focused[0].label, "/");
+        assert_eq!(focused[1].path, "a//d");
         assert!(tree.iter().any(|b| b.path == "a//d" && b.id == Some(3)));
         assert!(tree.iter().any(|b| b.path == "/test" && b.id == Some(6)));
         assert_eq!(

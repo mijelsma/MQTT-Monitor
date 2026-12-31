@@ -363,7 +363,6 @@ impl Workspace {
         let label = match item.kind {
             Kind::Other => format!("{} · {}", t("Other", "Overig"), item.topics),
             Kind::Direct => format!("{} · {}", branch.label, "direct"),
-            _ if branch.label.is_empty() => t("(empty)", "(leeg)").to_string(),
             _ => branch.label.clone(),
         };
         let other = matches!(item.kind, Kind::Other);

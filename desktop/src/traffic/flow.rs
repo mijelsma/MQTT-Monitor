@@ -705,8 +705,6 @@ impl Workspace {
         let age_text = age(self.traffic.data.end_ms, stats.last_ms);
         let label = if is_other {
             format!("{} · {}", t("Other", "Overig"), stats.topics)
-        } else if node.label.is_empty() {
-            t("(empty)", "(leeg)").to_owned()
         } else {
             node.label.clone()
         };

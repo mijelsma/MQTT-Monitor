@@ -248,7 +248,11 @@ private struct TopicTreeRow: View {
             Button(action: select) {
                 HStack(spacing: 5) {
                     HStack(spacing: 5) {
-                        Text(title).fontWeight(.semibold).layoutPriority(1)
+                        if row.label.isEmpty {
+                            Text("/").foregroundStyle(palette.muted).accessibilityLabel(title)
+                        } else {
+                            Text(title).fontWeight(.semibold).layoutPriority(1)
+                        }
                         if let preview = row.preview, !preview.isEmpty {
                             Text(verbatim: "= \(preview)")
                                 .foregroundStyle(palette.secondary)
@@ -273,7 +277,7 @@ private struct TopicTreeRow: View {
         .background(selected ? palette.selection : Color.clear)
     }
 
-    private var title: String { row.label.isEmpty ? "(empty level)" : row.label }
+    private var title: String { row.label.isEmpty ? "Empty topic level" : row.label }
 }
 
 struct CountBadge: View {
