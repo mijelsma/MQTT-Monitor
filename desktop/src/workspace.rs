@@ -1398,6 +1398,12 @@ mod kit_tests {
             Some(17)
         );
         cx.simulate_click(serial, Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let badge = cx.debug_bounds("topic-level-copied").unwrap();
+        assert!(badge.bottom() < serial.y);
+        assert_eq!(bounds, cx.debug_bounds("mqtt-topic-path").unwrap());
+        cx.background_executor
+            .advance_clock(Duration::from_millis(800));
         assert_eq!(
             cx.read_from_clipboard()
                 .and_then(|item| item.text())
@@ -1425,6 +1431,17 @@ mod kit_tests {
                 .as_deref(),
             Some("local")
         );
+        cx.run_until_parked();
+        cx.background_executor
+            .advance_clock(Duration::from_millis(800));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("topic-level-copied").is_some());
+        cx.background_executor
+            .advance_clock(Duration::from_millis(800));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("topic-level-copied").is_none());
         let start = point(bounds.left() + px(42.), bounds.center().y);
         let end = point(bounds.left() + px(112.), bounds.center().y);
         cx.simulate_mouse_down(start, MouseButton::Left, Default::default());

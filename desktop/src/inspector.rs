@@ -52,10 +52,10 @@ pub(crate) const PAYLOAD_FONT: &str = if cfg!(target_os = "ios") {
 };
 const PANEL_DIVIDER_HEIGHT: f32 = 14.0;
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq)]
 enum CopyTarget {
     Topic(String),
-    Level(String, usize),
+    Level(String, usize, gpui_kit::Point<gpui_kit::Pixels>),
     Payload(u64),
     History(u64),
 }
@@ -1597,9 +1597,11 @@ impl Workspace {
             .next()
             .filter(|part| !part.is_empty())
             .unwrap_or(topic);
-        let copied = match &self.inspector_copy.confirmed {
-            Some(CopyTarget::Level(path, start)) if path == topic => Some(*start),
-            _ => None,
+        let (copied, feedback) = match &self.inspector_copy.confirmed {
+            Some(CopyTarget::Level(path, start, position)) if path == topic => {
+                (Some(*start), Some(*position))
+            }
+            _ => (None, None),
         };
         let leaf = title.to_owned();
         let path = topic.to_owned();
@@ -1649,7 +1651,7 @@ impl Workspace {
                                     let request = view.inspector_copy.begin();
                                     view.finish_copy(
                                         request,
-                                        CopyTarget::Level(path.clone(), offset),
+                                        CopyTarget::Level(path.clone(), offset, event.position()),
                                         leaf.clone(),
                                         cx,
                                     );
@@ -1732,9 +1734,11 @@ impl Workspace {
                         .text_color(theme.secondary)
                         .child(div().absolute().inset_0().opacity(0.).child(measure))
                         .child(SelectableText::new("topic-path", path.clone()).highlights(marks))
-                        .tooltip(|window, cx| {
-                            Tooltip::new(tr("Click a level to copy it. Drag to select text."))
-                                .build(window, cx)
+                        .when(copied.is_none(), |d| {
+                            d.tooltip(|window, cx| {
+                                Tooltip::new(tr("Click a level to copy it. Drag to select text."))
+                                    .build(window, cx)
+                            })
                         })
                         .on_click(cx.listener(
                             move |view, event: &gpui_kit::ClickEvent, window, cx| {
@@ -1747,7 +1751,11 @@ impl Workspace {
                                     let request = view.inspector_copy.begin();
                                     view.finish_copy(
                                         request,
-                                        CopyTarget::Level(path.to_string(), start),
+                                        CopyTarget::Level(
+                                            path.to_string(),
+                                            start,
+                                            event.position(),
+                                        ),
                                         level.to_owned(),
                                         cx,
                                     );
@@ -1755,6 +1763,32 @@ impl Workspace {
                             },
                         )),
                 )
+            })
+            .when_some(feedback, |card, position| {
+                let badge = div()
+                    .debug_selector(|| "topic-level-copied".into())
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .bg(theme.surface)
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(px(7.))
+                    .shadow_sm()
+                    .text_size(px(12.))
+                    .text_color(theme.primary)
+                    .child(theme.icon(IconName::Check, theme.success).size(px(14.)))
+                    .child(tr("Copied"));
+                card.child(gpui_kit::deferred(
+                    gpui_kit::anchored()
+                        .anchor(gpui_kit::Anchor::BottomCenter)
+                        .position(position)
+                        .offset(gpui_kit::point(px(0.), px(-16.)))
+                        .snap_to_window_with_margin(px(6.))
+                        .child(badge),
+                ))
             })
     }
 }
