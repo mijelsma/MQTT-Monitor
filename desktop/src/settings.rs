@@ -2,6 +2,7 @@ use crate::i18n::tr;
 mod about;
 mod broker;
 mod item_limit;
+mod startup;
 mod traffic;
 
 pub(crate) use item_limit::ItemLimit;
@@ -38,6 +39,7 @@ use crate::workspace_view::window_drag_area;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
     Brokers,
+    Startup,
     Dashboard,
     Variables,
     Shortcuts,
@@ -67,6 +69,7 @@ impl SettingsSection {
                 "MQTT",
                 &[
                     Self::Brokers,
+                    Self::Startup,
                     Self::Dashboard,
                     Self::Variables,
                     Self::Shortcuts,
@@ -79,6 +82,7 @@ impl SettingsSection {
     fn title(self) -> &'static str {
         match self {
             Self::Brokers => "Brokers",
+            Self::Startup => tr("Startup"),
             Self::Dashboard => "Dashboard",
             Self::Variables => tr("Variables"),
             Self::Shortcuts => tr("Publishing"),
@@ -96,6 +100,7 @@ impl SettingsSection {
         match self {
             Self::Traffic => tr("Explore message rates, topic activity and bandwidth."),
             Self::Brokers => tr("Manage groups, connections, protocols and topic filters."),
+            Self::Startup => tr("Choose which broker connections to open when the app starts."),
             Self::Dashboard => tr("Manage charts for the selected broker."),
             Self::Variables => tr("Reuse values in publish topics and payloads."),
             Self::Shortcuts => tr("Choose publish defaults and manage your saved shortcuts."),
@@ -119,7 +124,10 @@ impl SettingsSection {
                 "traffic verkeer flow heatmap statistics statistieken packet animation refresh nodes history retention bandbreedte tijdsvenster"
             }
             Self::Brokers => {
-                "verbinding groepen abonnement wachtwoord beveiliging group groups connection host port subscription protocol mqtt qos add tls ssl security authentication username password certificate client id history"
+                "verbinding groepen abonnement wachtwoord beveiliging group groups connection host port subscription default standaard protocol mqtt qos add tls ssl security authentication username password certificate client id history"
+            }
+            Self::Startup => {
+                "startup broker connection automatic auto connect disconnected last status selected global default offline override opstarten automatisch verbinden verbinding vorige status standaard uitzondering"
             }
             Self::Dashboard => "charts graphs visualizations layout",
             Self::Variables => "variables interpolation placeholders templates",
@@ -128,7 +136,7 @@ impl SettingsSection {
                 "update interval abonnement historie standaard qos subscription retention history zoeken snelheid statusbalk metingen rate sample size search filtering status bar graph"
             }
             Self::Interface => {
-                "language languages english nederlands dutch taal talen weergave thema donker licht systeem kleur opstarten verbinding animaties snelheid theme dark light system animation speed accent color colour graphite grafiet obsidian obsidiaan slate leisteen iris lagoon lagune forest bos sand zand rose roos startup connect last disconnected default protocol"
+                "language languages english nederlands dutch taal talen weergave thema donker licht systeem kleur animaties snelheid theme dark light system animation speed accent color colour graphite grafiet obsidian obsidiaan slate leisteen iris lagoon lagune forest bos sand zand rose roos"
             }
             Self::Topics => {
                 "rijhoogte pulsduur activiteit selectie topicboom density compact comfortable layout payload previews badges counts activity pulse duration selection"
@@ -150,6 +158,7 @@ impl SettingsSection {
     fn icon(self) -> IconName {
         match self {
             Self::Brokers => IconName::Inbox,
+            Self::Startup => IconName::Network,
             Self::Dashboard => IconName::LayoutDashboard,
             Self::Variables => IconName::CaseSensitive,
             Self::Shortcuts => IconName::Star,
@@ -519,6 +528,7 @@ impl Workspace {
         }
         match self.section {
             SettingsSection::Brokers => self.brokers_view(theme, cx),
+            SettingsSection::Startup => self.startup_settings(theme, window, cx),
             SettingsSection::Dashboard => self.chart_settings(theme, cx),
             SettingsSection::Variables => self.variables_view(theme, cx),
             SettingsSection::Shortcuts => self.publishing_view(theme, cx),
@@ -774,6 +784,26 @@ impl Workspace {
                     ),
             )
             .child(theme.surface().children(brokers))
+            .child(theme.surface().child(setting_row(
+                theme,
+                tr("Default broker protocol"),
+                tr("Used when you add a new broker profile."),
+                choice_group(
+                    [(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].map(|(mqtt5, label)| {
+                        appearance_choice(
+                            ("default-protocol", usize::from(mqtt5)),
+                            label,
+                            self.preferences.default_mqtt5 == mqtt5,
+                            theme,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.preferences.default_mqtt5 = mqtt5;
+                            view.save(cx);
+                        }))
+                    }),
+                ),
+            )))
             .into_any_element()
     }
 
@@ -795,64 +825,107 @@ impl Workspace {
             .flex_col()
             .gap_3()
             .child(section_title(theme, tr("Language")))
-            .child(theme.surface().child(setting_row(
-                theme, tr("Display language"), tr("Changes apply immediately."),
-                choice_group([
-                    (crate::i18n::Language::System, tr("System")),
-                    (crate::i18n::Language::English, "English"),
-                    (crate::i18n::Language::Dutch, "Nederlands"),
-                ].map(|(language, label)| {
-                    appearance_choice(("language",language as usize), label, self.preferences.language == language, theme, cx)
-                    .debug_selector(move ||format!("mqtt-language-{language:?}"))
-                    .on_click(cx.listener(move |view,_,window,cx| view.change_language(language,window,cx)))
-                }))
-            ).when(compact, |row| row.flex_col().items_start())))
+            .child(
+                theme.surface().child(
+                    setting_row(
+                        theme,
+                        tr("Display language"),
+                        tr("Changes apply immediately."),
+                        choice_group(
+                            [
+                                (crate::i18n::Language::System, tr("System")),
+                                (crate::i18n::Language::English, "English"),
+                                (crate::i18n::Language::Dutch, "Nederlands"),
+                            ]
+                            .map(|(language, label)| {
+                                appearance_choice(
+                                    ("language", language as usize),
+                                    label,
+                                    self.preferences.language == language,
+                                    theme,
+                                    cx,
+                                )
+                                .debug_selector(move || format!("mqtt-language-{language:?}"))
+                                .on_click(cx.listener(
+                                    move |view, _, window, cx| {
+                                        view.change_language(language, window, cx)
+                                    },
+                                ))
+                            }),
+                        ),
+                    )
+                    .when(compact, |row| row.flex_col().items_start()),
+                ),
+            )
             .child(section_title(theme, tr("Color theme")))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .children(ThemePreset::ALL.chunks(if compact { 2 } else { 4 }).map(|row| {
-                        div().flex().gap_2().children(row.iter().copied().map(|preset| {
-                            let preview = Palette::new(dark, self.preferences.accent_color, preset);
-                            let active = self.preferences.theme_preset == preset;
-                            theme
-                                .edit_target(("theme-preset", preset as usize), tr(preset.name()))
-                                .debug_selector(move || preset.name().into())
-                                .selected(active)
-                                .flex_1()
-                                .min_w_0()
-                                .flex_col()
-                                .overflow_hidden()
-                                .rounded(px(9.0))
-                                .border_1()
-                                .border_color(if active { theme.accent } else { theme.border })
-                                .bg(if active { theme.selected } else { theme.surface })
-                                .child(theme_thumbnail(preview))
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .h(px(30.0))
-                                        .px_2()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .text_size(px(12.0))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(if active { theme.accent } else { theme.primary })
-                                        .child(tr(preset.name()))
-                                        .when(active, |row| {
-                                            row.child(theme.icon(IconName::Check, theme.accent).size(px(15.0)))
-                                        }),
-                                )
-                                .on_click(cx.listener(move |view, _, window, cx| {
-                                    view.preferences.theme_preset = preset;
-                                    view.update_theme(window, cx);
-                                    view.save(cx);
+                div().flex().flex_col().gap_2().children(
+                    ThemePreset::ALL
+                        .chunks(if compact { 2 } else { 4 })
+                        .map(|row| {
+                            div()
+                                .flex()
+                                .gap_2()
+                                .children(row.iter().copied().map(|preset| {
+                                    let preview =
+                                        Palette::new(dark, self.preferences.accent_color, preset);
+                                    let active = self.preferences.theme_preset == preset;
+                                    theme
+                                        .edit_target(
+                                            ("theme-preset", preset as usize),
+                                            tr(preset.name()),
+                                        )
+                                        .debug_selector(move || preset.name().into())
+                                        .selected(active)
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex_col()
+                                        .overflow_hidden()
+                                        .rounded(px(9.0))
+                                        .border_1()
+                                        .border_color(if active {
+                                            theme.accent
+                                        } else {
+                                            theme.border
+                                        })
+                                        .bg(if active {
+                                            theme.selected
+                                        } else {
+                                            theme.surface
+                                        })
+                                        .child(theme_thumbnail(preview))
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .h(px(30.0))
+                                                .px_2()
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(if active {
+                                                    theme.accent
+                                                } else {
+                                                    theme.primary
+                                                })
+                                                .child(tr(preset.name()))
+                                                .when(active, |row| {
+                                                    row.child(
+                                                        theme
+                                                            .icon(IconName::Check, theme.accent)
+                                                            .size(px(15.0)),
+                                                    )
+                                                }),
+                                        )
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            view.preferences.theme_preset = preset;
+                                            view.update_theme(window, cx);
+                                            view.save(cx);
+                                        }))
                                 }))
-                        }))
-                    })),
+                        }),
+                ),
             )
             .child(
                 theme
@@ -919,144 +992,6 @@ impl Workspace {
                                         view.save(cx);
                                     }))
                             })),
-                    )),
-            )
-            .child(section_title(theme, tr("Connection at startup")))
-            .child(
-                theme
-                    .surface()
-                    .child(
-                        div()
-                            .p_4()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(div().text_size(px(12.0)).text_color(theme.secondary).child(
-                                tr("Choose which broker connections to open when the app starts."),
-                            ))
-                            .children(
-                                StartupConnection::ALL
-                                    .chunks(if compact { 1 } else { 3 })
-                                    .map(|modes| {
-                                        div().flex().gap_2().children(modes.iter().copied().map(
-                                            |mode| {
-                                                let active =
-                                                    self.preferences.startup_connection == mode;
-                                                let (icon, description) = match mode {
-                                                    StartupConnection::Connect => {
-                                                        (MonitorIcon::Connect, tr("Selected broker"))
-                                                    }
-                                                    StartupConnection::Last => (
-                                                        MonitorIcon::History,
-                                                        tr("Previous connections"),
-                                                    ),
-                                                    StartupConnection::Disconnected => {
-                                                        (MonitorIcon::Disconnect, tr("Start offline"))
-                                                    }
-                                                };
-                                                Button::new(("startup-connection", mode as usize))
-                                                .flex_1()
-                                                .min_w_0()
-                                                .h(px(if compact { 62.0 } else { 78.0 }))
-                                                .px_3()
-                                                .rounded(px(9.0))
-                                                .flex_col()
-                                                .map(|mut button| {
-                                                    button.style().align_items =
-                                                        Some(gpui_kit::AlignItems::Stretch);
-                                                    button
-                                                })
-                                                .border_1()
-                                                .border_color(if active {
-                                                    theme.accent
-                                                } else {
-                                                    theme.border
-                                                })
-                                                .bg(if active {
-                                                    theme.selected
-                                                } else {
-                                                    theme.input
-                                                })
-                                                .custom(
-                                                    ButtonCustomVariant::new(cx)
-                                                        .color(if active {
-                                                            theme.selected.into()
-                                                        } else {
-                                                            theme.input.into()
-                                                        })
-                                                        .hover(theme.control.into())
-                                                        .active(theme.selected.into())
-                                                        .foreground(theme.primary.into()),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .w_full()
-                                                        .min_w_0()
-                                                        .flex()
-                                                        .flex_col()
-                                                        .gap_1()
-                                                        .child(
-                                                            div()
-                                                                .flex()
-                                                                .items_center()
-                                                                .gap_2()
-                                                                .child(
-                                                                    theme
-                                                                        .icon(
-                                                                            icon,
-                                                                            if active {
-                                                                                theme.accent
-                                                                            } else {
-                                                                                theme.secondary
-                                                                            },
-                                                                        )
-                                                                        .size(px(17.0)),
-                                                                )
-                                                                .child(
-                                                                    div()
-                                                                        .font_weight(
-                                                                            FontWeight::SEMIBOLD,
-                                                                        )
-                                                                        .child(mode.label()),
-                                                                ),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .text_size(px(11.0))
-                                                                .text_color(theme.secondary)
-                                                                .child(description),
-                                                        ),
-                                                )
-                                                .on_click(cx.listener(move |view, _, _, cx| {
-                                                    view.preferences.startup_connection = mode;
-                                                    view.save(cx);
-                                                }))
-                                            },
-                                        ))
-                                    }),
-                            ),
-                    )
-                    .child(setting_row(
-                        theme,
-                        tr("Default broker protocol"),
-                        tr("Used when you add a new broker profile."),
-                        choice_group([(true, "MQTT 5.0"), (false, "MQTT 3.1.1")].map(
-                            |(mqtt5, label)| {
-                                appearance_choice(
-                                    ("default-protocol", usize::from(mqtt5)),
-                                    label,
-                                    self.preferences.default_mqtt5 == mqtt5,
-                                    theme,
-                                    cx,
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.preferences.default_mqtt5 = mqtt5;
-                                        view.save(cx);
-                                    },
-                                ))
-                            },
-                        )),
                     )),
             )
             .child(section_title(theme, tr("Motion")))
@@ -2801,6 +2736,8 @@ mod tests {
         assert!(SettingsSection::Inspector.matches("verwijderen bevestigen"));
         assert!(SettingsSection::Shortcuts.matches("publish qos"));
         assert!(SettingsSection::Brokers.matches("mqtt port"));
+        assert!(SettingsSection::Startup.matches("auto connect"));
+        assert!(SettingsSection::Startup.matches("automatisch verbinden"));
         assert!(SettingsSection::Advanced.matches("export settings"));
         assert!(SettingsSection::Advanced.matches("instellingen importeren"));
         assert!(!SettingsSection::Interface.matches("mqtt port"));

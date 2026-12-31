@@ -46,6 +46,7 @@ impl Preferences {
         }
         for broker in settings["brokers"].as_array_mut().expect("broker list") {
             let fields = broker.as_object_mut().expect("broker profile");
+            fields.remove("startup_override");
             for field in LOCAL_BROKER_FIELDS {
                 fields.remove(field);
             }
@@ -117,6 +118,7 @@ impl Preferences {
                 .iter_mut()
                 .find(|b| b.name.eq_ignore_ascii_case(&broker.name))
             else {
+                broker.startup_override = None;
                 result.brokers.push(broker);
                 continue;
             };
@@ -133,6 +135,7 @@ impl Preferences {
                     "De broker {name} heeft andere verbindingsgegevens. Hernoem de broker voor het importeren."
                 )
             );
+            broker.startup_override = local.startup_override;
             broker.password = local.password.take();
             broker.password_ref = local.password_ref.take();
             broker.root_ca = local.root_ca.take();
@@ -154,6 +157,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("export.json");
         let mut source = Preferences::default();
+        source.brokers[0].startup_override = Some(StartupConnection::Connect);
         source.brokers[0].password = Some(FilePassword("secret".into()));
         source.brokers[0].client_key = Some("private.pem".into());
         source.brokers[0].client_certificate = Some("client.pem".into());
@@ -172,6 +176,7 @@ mod tests {
         source.rate_samples = 255;
         source.export_settings(&path).unwrap();
         let body = fs::read_to_string(&path).unwrap();
+        assert!(!body.contains("startup_override"));
         for field in LOCAL_BROKER_FIELDS {
             assert!(!body.contains(field));
         }
@@ -179,6 +184,7 @@ mod tests {
 
         let mut local = Preferences::default();
         local.brokers[0].password = Some(FilePassword("local".into()));
+        local.brokers[0].startup_override = Some(StartupConnection::Disconnected);
         local.brokers[0].client_key = Some("local.pem".into());
         local.brokers.insert(
             0,
@@ -199,6 +205,10 @@ mod tests {
         assert_eq!(result.brokers.len(), 3);
         assert_eq!(result.brokers[0], local.brokers[0]);
         assert_eq!(result.active, 1);
+        assert_eq!(
+            result.broker().startup_override,
+            local.broker().startup_override
+        );
         assert_eq!(result.broker().password, local.broker().password);
         assert_eq!(result.broker().client_key, local.broker().client_key);
         assert_eq!(result.broker().variables["id"], "42");

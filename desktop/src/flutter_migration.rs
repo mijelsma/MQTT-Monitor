@@ -223,6 +223,7 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
             port,
             mqtt5: string_field(profile, "protocolVersion") == Some("v5"),
             group: None,
+            startup_override: None,
             client_id: string_field(profile, "clientId").map(str::to_owned),
             random_client_id_suffix: profile
                 .get("randomClientIdSuffix")
@@ -274,7 +275,7 @@ fn convert(plist: &Value) -> Result<Option<Preferences>> {
     preferences.startup_connection = match text(plist, "settings.startupConnection") {
         Some("lastStatus") => StartupConnection::Last,
         Some("stayDisconnected") => StartupConnection::Disconnected,
-        _ => StartupConnection::Connect,
+        _ => StartupConnection::Selected,
     };
     if boolean(plist, "mqtt.connectionRequested").unwrap_or(true) {
         preferences.connected_brokers = vec![preferences.active];

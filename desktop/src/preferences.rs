@@ -30,6 +30,8 @@ pub struct Broker {
     pub port: u16,
     pub mqtt5: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub startup_override: Option<StartupConnection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     pub client_id: Option<String>,
     pub random_client_id_suffix: bool,
@@ -95,6 +97,7 @@ impl Default for Broker {
             host: "127.0.0.1".into(),
             port: 1884,
             mqtt5: true,
+            startup_override: None,
             group: None,
             client_id: None,
             random_client_id_suffix: true,
@@ -299,23 +302,26 @@ pub struct PublishDraft {
     pub retained: bool,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartupConnection {
+    // Older versions saved "connect" for the selected broker only.
     #[default]
+    #[serde(rename = "connect")]
+    Selected,
+    #[serde(rename = "connect_all")]
     Connect,
     Last,
     Disconnected,
 }
 
 impl StartupConnection {
-    pub const ALL: [Self; 3] = [Self::Connect, Self::Last, Self::Disconnected];
-
     pub fn label(self) -> &'static str {
         match self {
+            Self::Selected => tr("Selected broker"),
             Self::Connect => tr("Connect"),
             Self::Last => tr("Last status"),
-            Self::Disconnected => tr("Disconnected"),
+            Self::Disconnected => tr("Start offline"),
         }
     }
 }
@@ -491,7 +497,7 @@ impl Default for Preferences {
         Self {
             brokers: vec![Broker::default()],
             active: 0,
-            startup_connection: StartupConnection::Connect,
+            startup_connection: StartupConnection::Selected,
             connected_brokers: Vec::new(),
             default_mqtt5: true,
             check_updates: true,
@@ -582,6 +588,24 @@ impl Preferences {
         self.open_topic_history = self
             .open_topic_history
             .min(mqtt_monitor::MAX_OPEN_TOPIC_HISTORY);
+    }
+
+    pub fn connects_at_startup(&self, index: usize) -> bool {
+        let Some(broker) = self.brokers.get(index) else {
+            return false;
+        };
+        match broker.startup_override.unwrap_or(self.startup_connection) {
+            StartupConnection::Selected => self.active == index,
+            StartupConnection::Connect => true,
+            StartupConnection::Last => self.connected_brokers.contains(&index),
+            StartupConnection::Disconnected => false,
+        }
+    }
+
+    pub fn startup_targets(&self) -> Vec<usize> {
+        (0..self.brokers.len())
+            .filter(|&index| self.connects_at_startup(index))
+            .collect()
     }
 
     pub fn broker(&self) -> &Broker {
@@ -854,9 +878,36 @@ mod tests {
         assert_eq!(settings.terminal_json, TerminalJson::Original);
         assert_eq!(settings.last_panels, None);
         assert!(!settings.default_payload_bytes);
-        assert!(settings.startup_connection == StartupConnection::Connect);
+        assert_eq!(settings.startup_connection, StartupConnection::Selected);
         assert!(settings.default_mqtt5);
         assert!(settings.connected_brokers.is_empty());
+    }
+
+    #[test]
+    fn startup_modes_and_exceptions_resolve_per_broker() {
+        use StartupConnection::*;
+        let mut settings: Preferences = serde_json::from_str(
+            r#"{"startup_connection":"connect","active":2,"brokers":[{},{},{},{},{}],"connected_brokers":[1,3]}"#,
+        ).unwrap();
+        assert_eq!(settings.startup_targets(), [2]);
+        settings.startup_connection = Connect;
+        assert_eq!(settings.startup_targets(), [0, 1, 2, 3, 4]);
+        settings.startup_connection = Last;
+        assert_eq!(settings.startup_targets(), [1, 3]);
+        settings.startup_connection = Disconnected;
+        assert!(settings.startup_targets().is_empty());
+
+        settings.brokers[0].startup_override = Some(Connect);
+        settings.brokers[1].startup_override = Some(Disconnected);
+        settings.brokers[2].startup_override = Some(Last);
+        settings.brokers[3].startup_override = Some(Last);
+        assert_eq!(settings.startup_targets(), [0, 3]);
+        settings.startup_connection = Connect;
+        let saved = serde_json::to_string(&settings).unwrap();
+        let restored: Preferences = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.startup_targets(), [0, 3, 4]);
+        settings.brokers[1].startup_override = None;
+        assert_eq!(settings.startup_targets(), [0, 1, 3, 4]);
     }
 
     #[test]

@@ -126,24 +126,19 @@ impl Workspace {
         let startup_targets = if auto_connect {
             vec![view.preferences.active]
         } else {
-            match view.preferences.startup_connection {
-                crate::preferences::StartupConnection::Connect => vec![view.preferences.active],
-                crate::preferences::StartupConnection::Last => {
-                    view.preferences.connected_brokers.clone()
-                }
-                crate::preferences::StartupConnection::Disconnected => Vec::new(),
-            }
+            view.preferences.startup_targets()
         };
-        if (auto_connect
-            || view.preferences.startup_connection != crate::preferences::StartupConnection::Last)
-            && !view.preferences.connected_brokers.is_empty()
-        {
-            view.preferences.connected_brokers.clear();
+        // Drop only requests that will not be restored. Each successful session
+        // start records its own request, including while it retries a network error.
+        let previous = &mut view.preferences.connected_brokers;
+        let before = previous.len();
+        previous.retain(|index| startup_targets.contains(index));
+        if previous.len() != before {
             view.save(cx);
         }
         // Keychain can wait for an access prompt. Resolve startup passwords off the
         // UI thread, after the first window has had a chance to appear.
-        let startup_profiles: Vec<_> = startup_targets
+        let mut startup_profiles: Vec<_> = startup_targets
             .into_iter()
             .filter_map(|index| {
                 view.preferences
@@ -153,6 +148,8 @@ impl Workspace {
                     .map(|broker| (index, broker))
             })
             .collect();
+        // A legacy keychain prompt must not hold up the other brokers.
+        startup_profiles.sort_by_key(|(_, broker)| broker.password_ref.is_some());
         if !startup_profiles.is_empty() {
             let executor = cx.background_executor().clone();
             view.startup_task = Some(cx.spawn(async move |entity, cx| {
@@ -165,7 +162,13 @@ impl Workspace {
                         })
                         .await;
                     let _ = entity.update(cx, |view, cx| {
-                        view.connect_broker_ready(index, broker, password, cx);
+                        // A manual connection or disconnect wins over a delayed startup.
+                        if view
+                            .broker_monitor(index)
+                            .is_some_and(|m| m.session.is_none())
+                        {
+                            view.connect_broker_ready(index, broker, password, cx);
+                        }
                     });
                 }
             }));
